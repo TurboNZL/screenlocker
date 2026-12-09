@@ -9,8 +9,15 @@ android {
         applicationId = "com.example.screenlocker"
         minSdk = 28
         targetSdk = 34
-        versionCode = 202612003
-        versionName = "2026.12.3"
+        versionCode = 202612004
+        versionName = "2026.12.4"
+    }
+    // Fixed key so every build is signed the same and installs as an update over the last one.
+    signingConfigs.getByName("debug") {
+        storeFile = file("screenlocker.keystore")
+        storePassword = "screenlocker"
+        keyAlias = "screenlocker"
+        keyPassword = "screenlocker"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -21,7 +21,7 @@ class LockTileService : TileService() {
             return
         }
         val p = getSharedPreferences("p", MODE_PRIVATE)
-        svc.lock(p.getInt("minutes", 30), p.getBoolean("blackout", true))
+        svc.lock(p.getInt("minutes", 30), p.getBoolean("blackout", true), p.getBoolean("dnd", false))
         refresh()
     }
 

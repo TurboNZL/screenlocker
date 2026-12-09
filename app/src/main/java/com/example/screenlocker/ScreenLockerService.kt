@@ -53,7 +53,7 @@ class ScreenLockerService : AccessibilityService() {
 
     val isLocked get() = overlay != null
 
-    fun lock(minutes: Int, blackoutBars: Boolean) {
+    fun lock(minutes: Int, blackoutBars: Boolean, dnd: Boolean) {
         if (overlay != null) return
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
@@ -74,7 +74,7 @@ class ScreenLockerService : AccessibilityService() {
 
         // Silence popups/heads-up if the user granted Do Not Disturb access.
         val nm = getSystemService(NotificationManager::class.java)
-        if (nm.isNotificationPolicyAccessGranted) {
+        if (dnd && nm.isNotificationPolicyAccessGranted) {
             savedFilter = nm.currentInterruptionFilter
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
         }
