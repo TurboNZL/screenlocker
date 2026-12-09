@@ -47,12 +47,13 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
             Text("Screen Locker", fontSize = 28.sp, color = Color.White)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Accessibility service: " + (if (ui.serviceOn) "ON" else "OFF (required)") +
-                    "\nDo Not Disturb access: " + (if (ui.dndGranted) "granted" else "not granted (optional)"),
-                Modifier.testTag("status")
-            )
-            Button(onClick = a.openAccessibility) { Text("Enable Screen Locker accessibility service") }
+            // Only show what still needs doing; once a permission is detected its prompt disappears.
+            if (!ui.serviceOn) {
+                Text("Accessibility service is OFF (required)", Modifier.testTag("status"))
+                Button(onClick = a.openAccessibility, modifier = Modifier.testTag("enable_service")) {
+                    Text("Enable Screen Locker accessibility service")
+                }
+            }
 
             // ---------- Touch lock ----------
             Header("Touch lock")
@@ -71,7 +72,7 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
                 store.indicator.value = it; if (it) a.askNotifications()
             }
             SwitchRow("Black out status bar and nav buttons", store.blackout.value, "sw_blackout") { store.blackout.value = it }
-            SwitchRow("Do Not Disturb while locked (hides notification popups)", store.dnd.value, "sw_dnd") {
+            SwitchRow("Do Not Disturb while locked (hides notification popups; media keeps playing)", store.dnd.value, "sw_dnd") {
                 store.dnd.value = it; if (it && !ui.dndGranted) a.askDnd()
             }
 

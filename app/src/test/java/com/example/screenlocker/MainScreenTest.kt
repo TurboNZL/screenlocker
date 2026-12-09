@@ -44,6 +44,15 @@ class MainScreenTest {
         assertTrue(!store.blackout.value)
     }
 
+    @Test fun enableServiceButtonHidesOnceServiceDetected() {
+        ui.serviceOn = false
+        show()
+        rule.onNodeWithTag("enable_service").assertExists()
+        ui.serviceOn = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("enable_service").assertDoesNotExist()
+    }
+
     @Test fun lockButtonCallsBack() {
         var locked = false
         show(Actions(lock = { locked = true }))

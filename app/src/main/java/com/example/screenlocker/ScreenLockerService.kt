@@ -30,6 +30,7 @@ class ScreenLockerService : AccessibilityService() {
     private var overlay: LockView? = null
     private var pending: View? = null
     private var savedFilter: Int? = null
+    private var savedPolicy: NotificationManager.Policy? = null
     private var upDown = false
     private var downDown = false
     private var matchers = listOf<PatternMatcher>()
@@ -154,7 +155,16 @@ class ScreenLockerService : AccessibilityService() {
         val nm = getSystemService(NotificationManager::class.java)
         if (dnd && nm.isNotificationPolicyAccessGranted) {
             savedFilter = nm.currentInterruptionFilter
-            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            savedPolicy = nm.notificationPolicy
+            // Priority-only, allowing just media and alarms: notification sounds and heads-up
+            // popups are suppressed but whatever is playing keeps playing.
+            @Suppress("DEPRECATION")
+            nm.notificationPolicy = NotificationManager.Policy(
+                NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS,
+                0, 0,
+                NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK or NotificationManager.Policy.SUPPRESSED_EFFECT_FULL_SCREEN_INTENT
+            )
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }
         if (indicator) postIndicator(nm)
         if (minutes > 0) handler.postDelayed(unlockNow, minutes * 60_000L)
@@ -183,8 +193,11 @@ class ScreenLockerService : AccessibilityService() {
         overlay = null
         val nm = getSystemService(NotificationManager::class.java)
         nm.cancel(NOTIF_ID)
-        savedFilter?.let { if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(it) }
-        savedFilter = null
+        if (nm.isNotificationPolicyAccessGranted) {
+            savedPolicy?.let { nm.notificationPolicy = it }
+            savedFilter?.let { nm.setInterruptionFilter(it) }
+        }
+        savedFilter = null; savedPolicy = null
     }
 
     companion object {
