@@ -43,7 +43,7 @@ private val Accent = Color(0xFF7CC4FF)
 
 @Composable
 fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
-    Surface(Modifier.fillMaxSize(), color = Color.Black) {
+    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
             Text("Screen Locker", fontSize = 28.sp, color = Color.White)
             Spacer(Modifier.height(8.dp))
