@@ -143,6 +143,7 @@ private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long
         background = circle(grey); visibility = GONE
     }
 
+    private val holdView = HoldView(ctx).apply { visibility = GONE }
     private val hideHint = Runnable { hint.visibility = GONE }
     private val hideButton = Runnable { if (!armed) lockBtn.visibility = GONE }
     private val disarm = Runnable {
@@ -196,7 +197,6 @@ private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long
         postDelayed(disarm, 6000)
     }
 
-    private val holdView = HoldView(ctx).apply { visibility = GONE }
     private var holdAnim: ValueAnimator? = null
     private var holdCanceled = false
 
