@@ -2,7 +2,6 @@ name: Build APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,7 +21,13 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/*.apk ScreenLocker.apk
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ScreenLocker.apk --title "Screen Locker $GITHUB_REF_NAME" --generate-notes
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            gh release upload "v$VER" ScreenLocker.apk --clobber
+          else
+            gh release create "v$VER" ScreenLocker.apk --target "$GITHUB_SHA" --title "Screen Locker $VER" \
+              --notes "Debug-signed APK. Enable the accessibility service, then tap LOCK SCREEN. Unlock: double-tap the screen, double-tap the revealed lock button, then press a volume button."
+          fi
