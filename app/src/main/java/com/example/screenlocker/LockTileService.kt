@@ -25,7 +25,7 @@ class LockTileService : TileService() {
         val p = getSharedPreferences("p", MODE_PRIVATE)
         svc.dismissShade()
         Handler(Looper.getMainLooper()).postDelayed({
-            svc.lock(p.getInt("minutes", 30), p.getBoolean("blackout", true), p.getBoolean("dnd", false))
+            svc.start(p.getInt("minutes", 30), p.getBoolean("blackout", true), p.getBoolean("dnd", false), p.getBoolean("defer", false))
         }, 350)
     }
 

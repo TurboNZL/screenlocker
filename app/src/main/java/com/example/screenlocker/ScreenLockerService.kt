@@ -46,7 +46,7 @@ class ScreenLockerService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        unlock(); instance = null
+        unlock(); removePending(); instance = null
         return super.onUnbind(intent)
     }
 
@@ -72,6 +72,51 @@ class ScreenLockerService : AccessibilityService() {
     }
 
     val isLocked get() = overlay != null
+    val isPending get() = pending != null
+    private var pending: View? = null
+
+    /** Lock now, or (deferred) show a small movable button that locks when double-tapped. */
+    fun start(minutes: Int, blackoutBars: Boolean, dnd: Boolean, deferred: Boolean) {
+        if (!deferred) { lock(minutes, blackoutBars, dnd); return }
+        if (overlay != null || pending != null) return
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val dm = resources.displayMetrics
+        val size = (60 * dm.density).toInt()
+        val btn = TextView(this).apply {
+            text = "\uD83D\uDD12"; textSize = 24f; gravity = Gravity.CENTER; alpha = 0.85f
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xDD333333.toInt()) }
+        }
+        val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT)
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = dm.widthPixels - size - (24 * dm.density).toInt(); lp.y = dm.heightPixels / 2
+        val dbl = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                removePending(); lock(minutes, blackoutBars, dnd); return true
+            }
+        })
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
+        btn.setOnTouchListener { _, ev ->
+            dbl.onTouchEvent(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = (ox + ev.rawX - sx).toInt().coerceIn(0, dm.widthPixels - size)
+                    lp.y = (oy + ev.rawY - sy).toInt().coerceIn(0, dm.heightPixels - size)
+                    runCatching { wm.updateViewLayout(btn, lp) }
+                }
+            }
+            true
+        }
+        wm.addView(btn, lp)
+        pending = btn
+    }
+
+    fun removePending() {
+        pending?.let { runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) } }
+        pending = null
+    }
 
     fun lock(minutes: Int, blackoutBars: Boolean, dnd: Boolean) {
         if (overlay != null) return

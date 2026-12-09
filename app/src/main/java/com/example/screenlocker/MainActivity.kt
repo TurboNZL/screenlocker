@@ -14,6 +14,8 @@ class MainActivity : Activity() {
     private lateinit var durations: RadioGroup
     private lateinit var blackout: CheckBox
     private lateinit var dndBox: CheckBox
+    private lateinit var deferBox: CheckBox
+    private lateinit var removeBtn: Button
     private val choices = listOf("15 minutes" to 15, "30 minutes" to 30, "60 minutes" to 60, "Until I unlock it" to 0)
 
     override fun onCreate(b: Bundle?) {
@@ -50,15 +52,22 @@ class MainActivity : Activity() {
             }
         }
         root.addView(dndBox)
+        deferBox = CheckBox(this).apply {
+            text = "Don't lock yet: show a floating button, double-tap it to lock"
+            isChecked = prefs.getBoolean("defer", false)
+        }
+        root.addView(deferBox)
 
         root.addView(btn("LOCK SCREEN") {
             val svc = ScreenLockerService.instance
             if (svc == null) { toast("Enable the accessibility service first "); return@btn }
             val min = choices[durations.checkedRadioButtonId - 100].second
-            prefs.edit().putInt("minutes", min).putBoolean("blackout", blackout.isChecked).putBoolean("dnd", dndBox.isChecked).apply()
-            svc.lock(min, blackout.isChecked, dndBox.isChecked)
+            prefs.edit().putInt("minutes", min).putBoolean("blackout", blackout.isChecked).putBoolean("dnd", dndBox.isChecked).putBoolean("defer", deferBox.isChecked).apply()
+            svc.start(min, blackout.isChecked, dndBox.isChecked, deferBox.isChecked)
             moveTaskToBack(true) // return to the previous app; the shield stays on top
         }.apply { textSize = 20f })
+        removeBtn = btn("Remove floating button") { ScreenLockerService.instance?.removePending(); onResume() }
+        root.addView(removeBtn)
         root.addView(TextView(this).apply {
             setPadding(0, pad, 0, 0)
             text = "To unlock: double-tap the screen to reveal a small lock button (drag it wherever you like), double-tap that button, then press a volume button. Or hold both volume buttons until the lock icon fills up."
@@ -73,6 +82,7 @@ class MainActivity : Activity() {
         status.text = "Accessibility service: " + (if (a11y) "ON" else "OFF (required)") +
             "\nDo Not Disturb access: " + (if (dnd) "granted" else "not granted (optional)")
         if (dndBox.isChecked && !dnd) dndBox.isChecked = false
+        removeBtn.visibility = if (ScreenLockerService.instance?.isPending == true) View.VISIBLE else View.GONE
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
