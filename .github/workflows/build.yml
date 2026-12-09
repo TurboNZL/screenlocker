@@ -1,8 +1,11 @@
 name: Build APK
 on:
   push:
-  pull_request:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,7 +19,10 @@ jobs:
         with: { gradle-version: '8.7' }
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenlocker-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/*.apk ScreenLocker.apk
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ScreenLocker.apk --title "Screen Locker $GITHUB_REF_NAME" --generate-notes
