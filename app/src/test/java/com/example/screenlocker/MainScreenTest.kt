@@ -1,15 +1,11 @@
 package com.example.screenlocker
 
-import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,8 +17,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,20 +36,12 @@ class MainScreenTest {
     private fun show(actions: Actions = Actions()) =
         rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { MainScreen(store, ui, actions) } }
 
-    private fun shot(name: String) = runCatching {
-        rule.waitForIdle()
-        val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
-        val f = File("build/screenshots/$name.png"); f.parentFile!!.mkdirs()
-        FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }.onFailure { println("SCREENSHOT FAILED: $it") }
-
     @Test fun defaultsMatchSpec() {
         show()
         assertEquals(0, store.minutes.value)                       // until I unlock it
         assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN, Unlock.HOLD_BUTTON), store.methods)
         assertTrue(store.floating.value)
         assertTrue(!store.blackout.value)
-        shot("main")
     }
 
     @Test fun lockButtonCallsBack() {
@@ -82,7 +68,6 @@ class MainScreenTest {
         show(Actions(installUpdate = { installed = true }))
         rule.onNodeWithText("Install v2026.12.10").performClick()
         assertTrue(installed)
-        shot("update")
     }
 
     @Test fun recordingShowsSavePatternButton() {
