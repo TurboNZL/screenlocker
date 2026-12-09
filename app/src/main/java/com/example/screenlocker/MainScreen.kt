@@ -79,7 +79,7 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
             Text("Use as many as you like. Any one of them unlocks.", color = Color(0xFFBBBBBB))
             store.methods.forEachIndexed { i, m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    MethodPicker(m, i) { picked -> store.methods = store.methods.toMutableList().also { it[i] = picked }.distinct() }
+                    MethodPicker(m, i, Modifier.weight(1f)) { picked -> store.methods = store.methods.toMutableList().also { it[i] = picked }.distinct() }
                     TextButton(enabled = store.methods.size > 1, onClick = {
                         store.methods = store.methods.toMutableList().also { it.removeAt(i) }
                     }, modifier = Modifier.testTag("remove_$i")) { Text("Remove") }
@@ -166,10 +166,10 @@ private fun SwitchRow(label: String, checked: Boolean, tag: String, onChange: (B
 }
 
 @Composable
-private fun MethodPicker(current: Unlock, index: Int, onPick: (Unlock) -> Unit) {
+private fun MethodPicker(current: Unlock, index: Int, modifier: Modifier, onPick: (Unlock) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("method_$index")) { Text(current.label) }
+    Box(modifier) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().testTag("method_$index")) { Text(current.label) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Unlock.choices.forEach {
                 DropdownMenuItem(text = { Text(it.label) }, onClick = { open = false; onPick(it) })

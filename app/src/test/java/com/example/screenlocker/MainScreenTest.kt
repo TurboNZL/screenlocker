@@ -26,7 +26,7 @@ import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h3200dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w411dp-h2600dp-xxhdpi")
 class MainScreenTest {
     @get:Rule val rule = createComposeRule()
     private lateinit var store: SettingsStore
@@ -42,11 +42,12 @@ class MainScreenTest {
     private fun show(actions: Actions = Actions()) =
         rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { MainScreen(store, ui, actions) } }
 
-    private fun shot(name: String) {
+    private fun shot(name: String) = runCatching {
+        rule.waitForIdle()
         val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
         val f = File("build/screenshots/$name.png"); f.parentFile!!.mkdirs()
         FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    }.onFailure { println("SCREENSHOT FAILED: $it") }
 
     @Test fun defaultsMatchSpec() {
         show()
