@@ -1,0 +1,69 @@
+package com.example.screenlocker
+
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+
+class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var durations: RadioGroup
+    private lateinit var blackout: CheckBox
+    private val choices = listOf("15 minutes" to 15, "30 minutes" to 30, "60 minutes" to 60, "Until I unlock it" to 0)
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val prefs = getSharedPreferences("p", MODE_PRIVATE)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+
+        fun btn(t: String, onClick: () -> Unit) = Button(this).apply { text = t; setOnClickListener { onClick() } }
+        root.addView(TextView(this).apply { text = "Screen Locker"; textSize = 28f })
+        status = TextView(this).apply { setPadding(0, pad / 2, 0, pad / 2) }
+        root.addView(status)
+        root.addView(btn("1. Enable Screen Locker accessibility service") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        root.addView(btn("2. Allow Do Not Disturb (hides notification popups)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        })
+
+        durations = RadioGroup(this).apply { setPadding(0, pad, 0, 0) }
+        val saved = prefs.getInt("minutes", 30)
+        choices.forEachIndexed { i, (label, min) ->
+            durations.addView(RadioButton(this).apply { id = 100 + i; text = label; isChecked = (min == saved) })
+        }
+        root.addView(durations)
+        blackout = CheckBox(this).apply { text = "Black out status bar and nav buttons"; isChecked = prefs.getBoolean("blackout", true) }
+        root.addView(blackout)
+
+        root.addView(btn("LOCK SCREEN") {
+            val svc = ScreenLockerService.instance
+            if (svc == null) { toast("Enable the accessibility service first (step 1)"); return@btn }
+            val min = choices[durations.checkedRadioButtonId - 100].second
+            prefs.edit().putInt("minutes", min).putBoolean("blackout", blackout.isChecked).apply()
+            svc.lock(min, blackout.isChecked)
+            moveTaskToBack(true) // return to the previous app; the shield stays on top
+        }.apply { textSize = 20f })
+        root.addView(TextView(this).apply {
+            setPadding(0, pad, 0, 0)
+            text = "To unlock: hold Volume Up + Volume Down together for 3 seconds. " +
+                "Open this app and tap LOCK SCREEN."
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val a11y = ScreenLockerService.instance != null
+        val dnd = getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        status.text = "Accessibility service: " + (if (a11y) "ON" else "OFF (required)") +
+            "\nDo Not Disturb access: " + (if (dnd) "granted" else "not granted (optional)")
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+}

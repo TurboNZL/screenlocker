@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Screen Locker</string>
+    <string name="service_desc">Shows an invisible full-screen shield that swallows every touch (including over the status bar, navigation buttons and notification shade) until you hold both volume buttons for 3 seconds. Used only for that; it does not read your screen.</string>
+</resources>
