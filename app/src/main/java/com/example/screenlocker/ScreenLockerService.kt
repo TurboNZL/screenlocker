@@ -1,21 +1,17 @@
 package com.example.screenlocker
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -23,35 +19,35 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.widget.FrameLayout
-import android.widget.TextView
-import java.text.DateFormat
-import java.util.Date
 
 /**
- * Holds an invisible, full-screen TYPE_ACCESSIBILITY_OVERLAY window. That window type sits above the
- * status bar, notification shade and navigation bar, so it swallows touches on all of them.
- *
- * Unlock: double-tap the screen -> a movable lock button appears -> double-tap the button ->
- * press a volume button within a few seconds. (Or the optional timer ends.)
+ * One accessibility service hosts every overlay feature: the touch lock, the screen dimmer and the
+ * auto clicker. TYPE_ACCESSIBILITY_OVERLAY windows sit above the status bar, notification shade and
+ * navigation bar.
  */
 class ScreenLockerService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var overlay: LockView? = null
+    private var pending: View? = null
     private var savedFilter: Int? = null
+    private var upDown = false
+    private var downDown = false
+    private val seq = StringBuilder()
+    private var lastKey = 0L
+    private var pattern = "UUDD"
     private val unlockNow = Runnable { unlock() }
+
+    val dimmer by lazy { Dimmer(this) }
+    val clicker by lazy { AutoClicker(this) }
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        unlock(); removePending(); instance = null
+        unlock(); removePending(); dimmer.hide(); clicker.close(); instance = null
         return super.onUnbind(intent)
     }
-
-    private var upDown = false
-    private var downDown = false
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val view = overlay ?: return false
@@ -59,10 +55,24 @@ class ScreenLockerService : AccessibilityService() {
         if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
         val pressed = event.action == KeyEvent.ACTION_DOWN
         if (up) upDown = pressed else downDown = pressed
-        // Path 1: double-tap screen, double-tap lock button, then any volume button.
-        if (pressed && view.armed) { unlock(); return true }
-        // Path 2: hold both volume buttons; the lock icon fills up on screen.
-        if (upDown && downDown) view.startHold(2500) { unlock() } else view.cancelHold()
+
+        if (pressed && event.repeatCount == 0) {
+            // Double-tap the lock button, then any volume key.
+            if (view.armed) { unlock(); return true }
+            // User-recorded pattern of volume keys.
+            if (Unlock.VOLUME_PATTERN in view.methods) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastKey > 4000) seq.clear()
+                lastKey = now
+                seq.append(if (up) 'U' else 'D')
+                if (seq.length > 16) seq.deleteCharAt(0)
+                if (pattern.isNotEmpty() && seq.endsWith(pattern)) { unlock(); return true }
+            }
+        }
+        // Hold both volume keys: the lock button fills up.
+        if (Unlock.HOLD_VOLUMES in view.methods) {
+            if (upDown && downDown) view.startHold(2500) else view.cancelHold()
+        }
         return true // volume keys do nothing else while locked
     }
 
@@ -73,39 +83,38 @@ class ScreenLockerService : AccessibilityService() {
 
     val isLocked get() = overlay != null
     val isPending get() = pending != null
-    private var pending: View? = null
 
     /** Lock now, or (deferred) show a small movable button that locks when tapped. */
     fun start(minutes: Int, blackoutBars: Boolean, dnd: Boolean, deferred: Boolean) {
         if (!deferred) { lock(minutes, blackoutBars, dnd); return }
         if (overlay != null || pending != null) return
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = resources.displayMetrics
-        val size = (60 * dm.density).toInt()
-        val btn = TextView(this).apply {
-            text = "\uD83D\uDD12"; textSize = 24f; gravity = Gravity.CENTER; alpha = 0.85f
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xDD333333.toInt()) }
-        }
+        val density = resources.displayMetrics.density
+        val size = (60 * density).toInt()
+        val (sw, sh) = screenSize(this)
+        val btn = LockButton(this)
         val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT)
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = dm.widthPixels - size - (24 * dm.density).toInt(); lp.y = dm.heightPixels / 2
-        val dbl = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+        lp.x = sw - size - (24 * density).toInt(); lp.y = sh / 2
+        val tap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 removePending(); lock(minutes, blackoutBars, dnd); return true
             }
         })
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
         btn.setOnTouchListener { _, ev ->
-            dbl.onTouchEvent(ev)
+            tap.onTouchEvent(ev)
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y }
+                MotionEvent.ACTION_DOWN -> { btn.press(true); sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.x = (ox + ev.rawX - sx).toInt().coerceIn(0, dm.widthPixels - size)
-                    lp.y = (oy + ev.rawY - sy).toInt().coerceIn(0, dm.heightPixels - size)
+                    lp.x = (ox + ev.rawX - sx).toInt().coerceIn(0, sw - size)
+                    lp.y = (oy + ev.rawY - sy).toInt().coerceIn(0, sh - size)
                     runCatching { wm.updateViewLayout(btn, lp) }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> btn.press(false)
             }
             true
         }
@@ -120,9 +129,20 @@ class ScreenLockerService : AccessibilityService() {
 
     fun lock(minutes: Int, blackoutBars: Boolean, dnd: Boolean) {
         if (overlay != null) return
+        removePending(); clicker.close()
+        val p = getSharedPreferences("p", MODE_PRIVATE)
+        var methods = setOf(
+            Unlock.from(p.getString("unlock1", Unlock.TAP_THEN_VOLUME.name)),
+            Unlock.from(p.getString("unlock2", Unlock.HOLD_VOLUMES.name))
+        ) - Unlock.NONE
+        if (methods.isEmpty()) methods = setOf(Unlock.TAP_THEN_VOLUME)
+        pattern = p.getString("pattern", "UUDD") ?: "UUDD"
+        seq.clear(); upDown = false; downDown = false
+        val indicator = p.getBoolean("indicator", true)
+
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
-        val view = LockView(this, blackoutBars, endsAt)
+        val view = LockView(this, blackoutBars, endsAt, methods, indicator) { unlock() }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -137,13 +157,26 @@ class ScreenLockerService : AccessibilityService() {
         wm.addView(view, lp)
         overlay = view
 
-        // Silence popups/heads-up if the user granted Do Not Disturb access.
         val nm = getSystemService(NotificationManager::class.java)
         if (dnd && nm.isNotificationPolicyAccessGranted) {
             savedFilter = nm.currentInterruptionFilter
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
         }
+        if (indicator) postIndicator(nm)
         if (minutes > 0) handler.postDelayed(unlockNow, minutes * 60_000L)
+    }
+
+    /** Quiet ongoing notification: a small lock icon in the status bar plus a running timer. */
+    private fun postIndicator(nm: NotificationManager) = runCatching {
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Screen lock status", NotificationManager.IMPORTANCE_LOW))
+        nm.notify(NOTIF_ID, Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_lock)
+            .setContentTitle("Screen locked")
+            .setContentText("Touch input is blocked")
+            .setOngoing(true).setShowWhen(true).setUsesChronometer(true)
+            .setWhen(System.currentTimeMillis())
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build())
     }
 
     fun unlock() {
@@ -154,151 +187,15 @@ class ScreenLockerService : AccessibilityService() {
             runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
         }
         overlay = null
-        savedFilter?.let {
-            val nm = getSystemService(NotificationManager::class.java)
-            if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(it)
-        }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.cancel(NOTIF_ID)
+        savedFilter?.let { if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(it) }
         savedFilter = null
     }
 
-    companion object { @Volatile var instance: ScreenLockerService? = null }
-}
-
-private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long) : FrameLayout(ctx) {
-    @Volatile var armed = false
-    private val density = resources.displayMetrics.density
-    private val size = (60 * density).toInt()
-    private val grey = 0xDD333333.toInt()
-    private val green = 0xFF2E9E4F.toInt()
-    private var placed = false
-    private var dragging = false
-    private var offX = 0f
-    private var offY = 0f
-
-    private fun circle(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
-
-    private val hint = TextView(ctx).apply {
-        setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
-        setPadding(40, 28, 40, 28)
-        background = GradientDrawable().apply { setColor(0xDD000000.toInt()); cornerRadius = 32f }
-        visibility = GONE
-    }
-    private val lockBtn = TextView(ctx).apply {
-        text = "🔒"; textSize = 24f; gravity = Gravity.CENTER
-        background = circle(grey); visibility = GONE
-    }
-
-    private val holdView = HoldView(ctx).apply { visibility = GONE }
-    private val hideHint = Runnable { hint.visibility = GONE }
-    private val hideButton = Runnable { if (!armed) lockBtn.visibility = GONE }
-    private val disarm = Runnable {
-        armed = false; lockBtn.background = circle(grey)
-        showHint("Cancelled", 1500)
-        postDelayed(hideButton, 4000)
-    }
-
-    private val screenTap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDoubleTap(e: MotionEvent): Boolean { showButton(); return true }
-    })
-    private val buttonTap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDoubleTap(e: MotionEvent): Boolean { arm(); return true }
-    })
-
-    init {
-        addView(hint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        addView(lockBtn, LayoutParams(size, size, Gravity.TOP or Gravity.START))
-        addView(holdView, LayoutParams((120 * density).toInt(), (120 * density).toInt(), Gravity.CENTER))
-        if (blackout) {
-            addView(View(ctx).apply { setBackgroundColor(Color.BLACK) },
-                LayoutParams(LayoutParams.MATCH_PARENT, dimen("status_bar_height"), Gravity.TOP))
-            addView(View(ctx).apply { setBackgroundColor(Color.BLACK) },
-                LayoutParams(LayoutParams.MATCH_PARENT, dimen("navigation_bar_height"), Gravity.BOTTOM))
-        }
-    }
-
-    private fun dimen(name: String): Int {
-        val id = resources.getIdentifier(name, "dimen", "android")
-        return if (id > 0) resources.getDimensionPixelSize(id) else 0
-    }
-
-    private fun showHint(text: String, ms: Long) {
-        hint.text = text; hint.visibility = VISIBLE
-        removeCallbacks(hideHint); postDelayed(hideHint, ms)
-    }
-
-    private fun showButton() {
-        if (!placed) { lockBtn.x = (width - size - 24 * density); lockBtn.y = height / 2f; placed = true }
-        lockBtn.visibility = VISIBLE
-        removeCallbacks(hideButton); postDelayed(hideButton, 6000)
-        val end = if (endsAt > 0) "\nAuto-unlocks at " +
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(endsAt)) else ""
-        showHint("Double-tap the lock button, then press a volume button$end", 3000)
-    }
-
-    private fun arm() {
-        armed = true; lockBtn.background = circle(green)
-        removeCallbacks(hideButton); removeCallbacks(disarm)
-        showHint("Now press a volume button", 6000)
-        postDelayed(disarm, 6000)
-    }
-
-    private var holdAnim: ValueAnimator? = null
-    private var holdCanceled = false
-
-    fun startHold(ms: Long, onDone: () -> Unit) {
-        if (holdAnim != null) return
-        holdCanceled = false
-        holdView.visibility = VISIBLE
-        holdAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ms
-            addUpdateListener { holdView.progress = it.animatedValue as Float; holdView.invalidate() }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: Animator) {
-                    holdAnim = null; holdView.visibility = GONE
-                    if (!holdCanceled) onDone()
-                }
-            })
-            start()
-        }
-    }
-
-    fun cancelHold() { holdCanceled = true; holdAnim?.cancel() }
-
-    fun cleanup() { cancelHold(); removeCallbacks(hideHint); removeCallbacks(hideButton); removeCallbacks(disarm) }
-
-    private fun onButton(ev: MotionEvent) {
-        buttonTap.onTouchEvent(ev)
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { dragging = true; offX = ev.x - lockBtn.x; offY = ev.y - lockBtn.y }
-            MotionEvent.ACTION_MOVE -> if (dragging) {
-                lockBtn.x = (ev.x - offX).coerceIn(0f, (width - size).toFloat())
-                lockBtn.y = (ev.y - offY).coerceIn(0f, (height - size).toFloat())
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
-        }
-        if (!armed) { removeCallbacks(hideButton); postDelayed(hideButton, 6000) }
-    }
-
-    // Swallow everything. Only a double-tap on the screen, then a double-tap on the button, does anything.
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val onBtn = lockBtn.visibility == VISIBLE &&
-            ev.x >= lockBtn.x && ev.x <= lockBtn.x + size && ev.y >= lockBtn.y && ev.y <= lockBtn.y + size
-        if (dragging || (ev.actionMasked == MotionEvent.ACTION_DOWN && onBtn)) onButton(ev)
-        else screenTap.onTouchEvent(ev)
-        return true
-    }
-}
-
-/** Circle that fills with green as progress goes 0 -> 1, with a lock icon in the middle. */
-private class HoldView(ctx: Context) : View(ctx) {
-    var progress = 0f
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDD333333.toInt() }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2E9E4F.toInt() }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 56 * resources.displayMetrics.density }
-    override fun onDraw(c: Canvas) {
-        val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        c.drawOval(r, bg)
-        c.drawArc(r, -90f, 360f * progress, true, fill)
-        c.drawText("\uD83D\uDD12", width / 2f, height / 2f - (txt.ascent() + txt.descent()) / 2f, txt)
+    companion object {
+        @Volatile var instance: ScreenLockerService? = null
+        private const val CHANNEL = "locked"
+        private const val NOTIF_ID = 1
     }
 }

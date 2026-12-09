@@ -1,5 +1,5 @@
 # Screen Locker
 
-Android app that blocks all screen touches until you double-tap the screen, double-tap the revealed lock button, then press a volume button.
+Overlay toolkit for Android: touch lock (configurable unlock methods), screen dimmer, and a single/multi-target auto clicker, each with a Quick Settings tile.
 
-Build: push to GitHub, then download the APK from the Actions run artifacts.
+Get the APK from the Releases page.
