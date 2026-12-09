@@ -53,8 +53,8 @@ class MainActivity : Activity() {
         }
         root.addView(dndBox)
         deferBox = CheckBox(this).apply {
-            text = "Don't lock yet: show a floating button, double-tap it to lock"
-            isChecked = prefs.getBoolean("defer", false)
+            text = "Show a movable on-screen button to tap when ready (applies to the Quick Settings tile too). Off = lock instantly"
+            isChecked = prefs.getBoolean("floating", true)
         }
         root.addView(deferBox)
 
@@ -62,7 +62,7 @@ class MainActivity : Activity() {
             val svc = ScreenLockerService.instance
             if (svc == null) { toast("Enable the accessibility service first "); return@btn }
             val min = choices[durations.checkedRadioButtonId - 100].second
-            prefs.edit().putInt("minutes", min).putBoolean("blackout", blackout.isChecked).putBoolean("dnd", dndBox.isChecked).putBoolean("defer", deferBox.isChecked).apply()
+            prefs.edit().putInt("minutes", min).putBoolean("blackout", blackout.isChecked).putBoolean("dnd", dndBox.isChecked).putBoolean("floating", deferBox.isChecked).apply()
             svc.start(min, blackout.isChecked, dndBox.isChecked, deferBox.isChecked)
             moveTaskToBack(true) // return to the previous app; the shield stays on top
         }.apply { textSize = 20f })

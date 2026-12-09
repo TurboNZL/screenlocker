@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.screenlocker"
         minSdk = 28
         targetSdk = 34
-        versionCode = 202612006
-        versionName = "2026.12.6"
+        versionCode = 202612007
+        versionName = "2026.12.7"
     }
     // Fixed key so every build is signed the same and installs as an update over the last one.
     signingConfigs.getByName("debug") {

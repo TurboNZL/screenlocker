@@ -75,7 +75,7 @@ class ScreenLockerService : AccessibilityService() {
     val isPending get() = pending != null
     private var pending: View? = null
 
-    /** Lock now, or (deferred) show a small movable button that locks when double-tapped. */
+    /** Lock now, or (deferred) show a small movable button that locks when tapped. */
     fun start(minutes: Int, blackoutBars: Boolean, dnd: Boolean, deferred: Boolean) {
         if (!deferred) { lock(minutes, blackoutBars, dnd); return }
         if (overlay != null || pending != null) return
@@ -92,7 +92,7 @@ class ScreenLockerService : AccessibilityService() {
         lp.gravity = Gravity.TOP or Gravity.START
         lp.x = dm.widthPixels - size - (24 * dm.density).toInt(); lp.y = dm.heightPixels / 2
         val dbl = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDoubleTap(e: MotionEvent): Boolean {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
                 removePending(); lock(minutes, blackoutBars, dnd); return true
             }
         })
