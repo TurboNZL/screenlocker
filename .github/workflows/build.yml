@@ -18,15 +18,20 @@ jobs:
         with: { gradle-version: '8.7' }
       - name: Unit and UI tests
         run: gradle :app:testDebugUnitTest --no-daemon
-      - name: Upload test screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-screenshots
-          path: |
-            app/build/screenshots
-            app/build/reports/tests
-          if-no-files-found: ignore
+        continue-on-error: true
+        id: tests
+      - name: Publish test screenshots to ci-screenshots branch
+        if: always() && github.ref == 'refs/heads/main'
+        run: |
+          if [ -d app/build/screenshots ]; then
+            mkdir /tmp/shots && cp app/build/screenshots/*.png /tmp/shots/
+            cd /tmp/shots && git init -q -b ci-screenshots && git add . \
+              && git -c user.name=ci -c user.email=ci@example.invalid commit -qm "screenshots for $GITHUB_SHA" \
+              && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-screenshots
+          fi
+      - name: Fail if tests failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1
       - name: Build APK
         run: gradle :app:assembleRelease --no-daemon
       - name: Rename APK
