@@ -27,6 +27,7 @@ internal class LockView(
     private val endsAt: Long,
     val methods: Set<Unlock>,
     indicator: Boolean,
+    private val holdMs: Long,
     private val onUnlock: () -> Unit
 ) : FrameLayout(ctx) {
     private val density = resources.displayMetrics.density
@@ -71,7 +72,7 @@ internal class LockView(
         showHint("Cancelled", 1500)
         scheduleHide()
     }
-    private val startButtonHold = Runnable { btnHolding = true; startHold(2500) }
+    private val startButtonHold = Runnable { btnHolding = true; startHold() }
 
     private val screenTap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean { if (canReveal) revealButton(); return true }
@@ -104,6 +105,7 @@ internal class LockView(
     private fun instructions(): String {
         val parts = mutableListOf<String>()
         if (Unlock.TAP_THEN_VOLUME in methods) parts += "double-tap the lock button, then press a volume key"
+        if (Unlock.DOUBLE_VOLUME_DOWN in methods) parts += "double-press Volume Down"
         if (Unlock.HOLD_BUTTON in methods) parts += "press and hold the lock button"
         if (Unlock.HOLD_VOLUMES in methods) parts += "hold both volume keys"
         if (Unlock.VOLUME_PATTERN in methods) parts += "enter your volume key pattern"
@@ -143,7 +145,7 @@ internal class LockView(
     }
 
     /** Fill the lock button over [ms]; unlock when it completes. */
-    fun startHold(ms: Long) {
+    fun startHold(ms: Long = holdMs) {
         if (holdAnim != null) return
         showButton()
         removeCallbacks(hideButton)

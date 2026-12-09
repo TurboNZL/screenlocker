@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.screenlocker"
         minSdk = 28
         targetSdk = 34
-        versionCode = 202612008
-        versionName = "2026.12.8"
+        versionCode = 202612009
+        versionName = "2026.12.9"
     }
     // Fixed key so every build is signed the same and installs as an update over the last one.
     signingConfigs.getByName("debug") {
@@ -19,8 +19,27 @@ android {
         keyAlias = "screenlocker"
         keyPassword = "screenlocker"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
+    testOptions { unitTests { isIncludeAndroidResources = true; isReturnDefaultValues = true } }
 }
-// Deliberately no dependencies: no ads, no analytics, no INTERNET permission.
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.12.2")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+// The only network use is the in-app updater, which talks to the GitHub releases API.

@@ -46,7 +46,7 @@ class LockTileService : BaseTile() {
         val p = getSharedPreferences("p", MODE_PRIVATE)
         svc.dismissShade()
         Handler(Looper.getMainLooper()).postDelayed({
-            svc.start(p.getInt("minutes", 30), p.getBoolean("blackout", false),
+            svc.start(p.getInt("minutes", 0), p.getBoolean("blackout", false),
                 p.getBoolean("dnd", false), p.getBoolean("floating", true))
         }, 350)
     }

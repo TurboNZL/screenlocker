@@ -32,9 +32,7 @@ class ScreenLockerService : AccessibilityService() {
     private var savedFilter: Int? = null
     private var upDown = false
     private var downDown = false
-    private val seq = StringBuilder()
-    private var lastKey = 0L
-    private var pattern = "UUDD"
+    private var matchers = listOf<PatternMatcher>()
     private val unlockNow = Runnable { unlock() }
 
     val dimmer by lazy { Dimmer(this) }
@@ -59,19 +57,14 @@ class ScreenLockerService : AccessibilityService() {
         if (pressed && event.repeatCount == 0) {
             // Double-tap the lock button, then any volume key.
             if (view.armed) { unlock(); return true }
-            // User-recorded pattern of volume keys.
-            if (Unlock.VOLUME_PATTERN in view.methods) {
-                val now = SystemClock.uptimeMillis()
-                if (now - lastKey > 4000) seq.clear()
-                lastKey = now
-                seq.append(if (up) 'U' else 'D')
-                if (seq.length > 16) seq.deleteCharAt(0)
-                if (pattern.isNotEmpty() && seq.endsWith(pattern)) { unlock(); return true }
-            }
+            // Double-press Volume Down and/or the user-recorded pattern.
+            val now = SystemClock.uptimeMillis()
+            val key = if (up) 'U' else 'D'
+            if (matchers.map { it.press(key, now) }.any { it }) { unlock(); return true }
         }
         // Hold both volume keys: the lock button fills up.
         if (Unlock.HOLD_VOLUMES in view.methods) {
-            if (upDown && downDown) view.startHold(2500) else view.cancelHold()
+            if (upDown && downDown) view.startHold() else view.cancelHold()
         }
         return true // volume keys do nothing else while locked
     }
@@ -131,18 +124,19 @@ class ScreenLockerService : AccessibilityService() {
         if (overlay != null) return
         removePending(); clicker.close()
         val p = getSharedPreferences("p", MODE_PRIVATE)
-        var methods = setOf(
-            Unlock.from(p.getString("unlock1", Unlock.TAP_THEN_VOLUME.name)),
-            Unlock.from(p.getString("unlock2", Unlock.HOLD_VOLUMES.name))
-        ) - Unlock.NONE
-        if (methods.isEmpty()) methods = setOf(Unlock.TAP_THEN_VOLUME)
-        pattern = p.getString("pattern", "UUDD") ?: "UUDD"
-        seq.clear(); upDown = false; downDown = false
+        val methods = Unlock.parseList(p.getString("unlock_list", Unlock.DEFAULT_LIST))
+            .ifEmpty { listOf(Unlock.HOLD_BUTTON) }.toSet()
+        matchers = buildList {
+            if (Unlock.DOUBLE_VOLUME_DOWN in methods) add(PatternMatcher("DD"))
+            if (Unlock.VOLUME_PATTERN in methods) add(PatternMatcher(p.getString("pattern", "UUDD") ?: "UUDD"))
+        }
+        upDown = false; downDown = false
+        val holdMs = p.getInt("hold_ms", 2000).coerceIn(500, 10000).toLong()
         val indicator = p.getBoolean("indicator", true)
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
-        val view = LockView(this, blackoutBars, endsAt, methods, indicator) { unlock() }
+        val view = LockView(this, blackoutBars, endsAt, methods, indicator, holdMs) { unlock() }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

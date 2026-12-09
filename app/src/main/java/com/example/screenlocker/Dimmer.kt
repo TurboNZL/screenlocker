@@ -1,7 +1,14 @@
 package com.example.screenlocker
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
@@ -38,14 +45,60 @@ class Dimmer(private val svc: AccessibilityService) {
         else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         wm.addView(v, lp)
         view = v
+        postNotification(percent)
     }
 
-    fun setLevel(percent: Int) { view?.setBackgroundColor(color(percent)) }
+    fun setLevel(percent: Int) {
+        view?.setBackgroundColor(color(percent))
+        if (view != null) postNotification(percent.coerceIn(0, 90))
+    }
 
     fun hide() {
         view?.let { runCatching { wm.removeView(it) } }
         view = null
+        svc.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+    }
+
+    /** Ongoing notification with Less / More / Off, since apps can't add to the system brightness slider. */
+    private fun postNotification(percent: Int) = runCatching {
+        val nm = svc.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Screen dimmer", NotificationManager.IMPORTANCE_LOW))
+        fun action(a: String, label: String): Notification.Action {
+            val pi = PendingIntent.getBroadcast(svc, a.hashCode(), Intent(svc, DimActionReceiver::class.java).setAction(a),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            return Notification.Action.Builder(Icon.createWithResource(svc, R.drawable.ic_dim), label, pi).build()
+        }
+        nm.notify(NOTIF_ID, Notification.Builder(svc, CHANNEL)
+            .setSmallIcon(R.drawable.ic_dim).setContentTitle("Screen dimmer").setContentText("Dim level: $percent%")
+            .setProgress(90, percent, false).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .addAction(action(LESS, "Less")).addAction(action(MORE, "More")).addAction(action(OFF, "Off"))
+            .build())
+    }
+
+    companion object {
+        const val LESS = "com.example.screenlocker.DIM_LESS"
+        const val MORE = "com.example.screenlocker.DIM_MORE"
+        const val OFF = "com.example.screenlocker.DIM_OFF"
+        private const val CHANNEL = "dimmer"
+        private const val NOTIF_ID = 2
     }
 
     private fun color(percent: Int) = Color.argb(percent.coerceIn(0, 90) * 255 / 100, 0, 0, 0)
+}
+
+class DimActionReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val s = ScreenLockerService.instance ?: return
+        val p = ctx.getSharedPreferences("p", Context.MODE_PRIVATE)
+        var level = p.getInt("dim_level", 40)
+        when (intent.action) {
+            Dimmer.LESS -> level -= 10
+            Dimmer.MORE -> level += 10
+            Dimmer.OFF -> { s.dimmer.hide(); return }
+            else -> return
+        }
+        level = level.coerceIn(0, 90)
+        p.edit().putInt("dim_level", level).apply()
+        s.dimmer.setLevel(level)
+    }
 }
