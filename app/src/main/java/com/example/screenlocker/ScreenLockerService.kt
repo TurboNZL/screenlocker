@@ -2,7 +2,13 @@ package com.example.screenlocker
 
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationManager
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -44,11 +50,25 @@ class ScreenLockerService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    private var upDown = false
+    private var downDown = false
+
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val view = overlay ?: return false
-        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-        if (event.action == KeyEvent.ACTION_DOWN && view.armed) unlock()
+        val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        if (up) upDown = pressed else downDown = pressed
+        // Path 1: double-tap screen, double-tap lock button, then any volume button.
+        if (pressed && view.armed) { unlock(); return true }
+        // Path 2: hold both volume buttons; the lock icon fills up on screen.
+        if (upDown && downDown) view.startHold(2500) { unlock() } else view.cancelHold()
         return true // volume keys do nothing else while locked
+    }
+
+    fun dismissShade() {
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
     }
 
     val isLocked get() = overlay != null
@@ -83,6 +103,7 @@ class ScreenLockerService : AccessibilityService() {
 
     fun unlock() {
         handler.removeCallbacks(unlockNow)
+        upDown = false; downDown = false
         overlay?.let {
             it.cleanup()
             runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
@@ -140,6 +161,7 @@ private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long
     init {
         addView(hint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         addView(lockBtn, LayoutParams(size, size, Gravity.TOP or Gravity.START))
+        addView(holdView, LayoutParams((120 * density).toInt(), (120 * density).toInt(), Gravity.CENTER))
         if (blackout) {
             addView(View(ctx).apply { setBackgroundColor(Color.BLACK) },
                 LayoutParams(LayoutParams.MATCH_PARENT, dimen("status_bar_height"), Gravity.TOP))
@@ -174,7 +196,30 @@ private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long
         postDelayed(disarm, 6000)
     }
 
-    fun cleanup() { removeCallbacks(hideHint); removeCallbacks(hideButton); removeCallbacks(disarm) }
+    private val holdView = HoldView(ctx).apply { visibility = GONE }
+    private var holdAnim: ValueAnimator? = null
+    private var holdCanceled = false
+
+    fun startHold(ms: Long, onDone: () -> Unit) {
+        if (holdAnim != null) return
+        holdCanceled = false
+        holdView.visibility = VISIBLE
+        holdAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ms
+            addUpdateListener { holdView.progress = it.animatedValue as Float; holdView.invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) {
+                    holdAnim = null; holdView.visibility = GONE
+                    if (!holdCanceled) onDone()
+                }
+            })
+            start()
+        }
+    }
+
+    fun cancelHold() { holdCanceled = true; holdAnim?.cancel() }
+
+    fun cleanup() { cancelHold(); removeCallbacks(hideHint); removeCallbacks(hideButton); removeCallbacks(disarm) }
 
     private fun onButton(ev: MotionEvent) {
         buttonTap.onTouchEvent(ev)
@@ -196,5 +241,19 @@ private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long
         if (dragging || (ev.actionMasked == MotionEvent.ACTION_DOWN && onBtn)) onButton(ev)
         else screenTap.onTouchEvent(ev)
         return true
+    }
+}
+
+/** Circle that fills with green as progress goes 0 -> 1, with a lock icon in the middle. */
+private class HoldView(ctx: Context) : View(ctx) {
+    var progress = 0f
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDD333333.toInt() }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2E9E4F.toInt() }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 56 * resources.displayMetrics.density }
+    override fun onDraw(c: Canvas) {
+        val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        c.drawOval(r, bg)
+        c.drawArc(r, -90f, 360f * progress, true, fill)
+        c.drawText("\uD83D\uDD12", width / 2f, height / 2f - (txt.ascent() + txt.descent()) / 2f, txt)
     }
 }

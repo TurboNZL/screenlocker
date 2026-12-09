@@ -3,6 +3,8 @@ package com.example.screenlocker
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -21,8 +23,10 @@ class LockTileService : TileService() {
             return
         }
         val p = getSharedPreferences("p", MODE_PRIVATE)
-        svc.lock(p.getInt("minutes", 30), p.getBoolean("blackout", true), p.getBoolean("dnd", false))
-        refresh()
+        svc.dismissShade()
+        Handler(Looper.getMainLooper()).postDelayed({
+            svc.lock(p.getInt("minutes", 30), p.getBoolean("blackout", true), p.getBoolean("dnd", false))
+        }, 350)
     }
 
     private fun refresh() {
