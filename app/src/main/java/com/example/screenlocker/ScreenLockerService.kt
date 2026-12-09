@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -24,14 +25,14 @@ import java.util.Date
 /**
  * Holds an invisible, full-screen TYPE_ACCESSIBILITY_OVERLAY window. That window type sits above the
  * status bar, notification shade and navigation bar, so it swallows touches on all of them.
- * Unlock: hold Volume Up + Volume Down together for 3 seconds (or the optional timer ends).
+ *
+ * Unlock: double-tap the screen -> a movable lock button appears -> double-tap the button ->
+ * press a volume button within a few seconds. (Or the optional timer ends.)
  */
 class ScreenLockerService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
-    private var overlay: View? = null
+    private var overlay: LockView? = null
     private var savedFilter: Int? = null
-    private var upDown = false
-    private var downDown = false
     private val unlockNow = Runnable { unlock() }
 
     override fun onServiceConnected() { instance = this }
@@ -44,18 +45,11 @@ class ScreenLockerService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (overlay == null) return false
-        val down = event.action == KeyEvent.ACTION_DOWN
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> upDown = down
-            KeyEvent.KEYCODE_VOLUME_DOWN -> downDown = down
-            else -> return false
-        }
-        handler.removeCallbacks(comboCheck)
-        if (upDown && downDown) handler.postDelayed(comboCheck, 3000)
-        return true // swallow volume keys while locked
+        val view = overlay ?: return false
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (event.action == KeyEvent.ACTION_DOWN && view.armed) unlock()
+        return true // volume keys do nothing else while locked
     }
-    private val comboCheck = Runnable { unlock() }
 
     val isLocked get() = overlay != null
 
@@ -88,9 +82,11 @@ class ScreenLockerService : AccessibilityService() {
     }
 
     fun unlock() {
-        handler.removeCallbacks(unlockNow); handler.removeCallbacks(comboCheck)
-        upDown = false; downDown = false
-        overlay?.let { runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) } }
+        handler.removeCallbacks(unlockNow)
+        overlay?.let {
+            it.cleanup()
+            runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
+        }
         overlay = null
         savedFilter?.let {
             val nm = getSystemService(NotificationManager::class.java)
@@ -102,20 +98,48 @@ class ScreenLockerService : AccessibilityService() {
     companion object { @Volatile var instance: ScreenLockerService? = null }
 }
 
-private class LockView(ctx: Context, blackout: Boolean, endsAt: Long) : FrameLayout(ctx) {
+private class LockView(ctx: Context, blackout: Boolean, private val endsAt: Long) : FrameLayout(ctx) {
+    @Volatile var armed = false
+    private val density = resources.displayMetrics.density
+    private val size = (60 * density).toInt()
+    private val grey = 0xDD333333.toInt()
+    private val green = 0xFF2E9E4F.toInt()
+    private var placed = false
+    private var dragging = false
+    private var offX = 0f
+    private var offY = 0f
+
+    private fun circle(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+
     private val hint = TextView(ctx).apply {
-        val end = if (endsAt > 0) "\nAuto-unlocks at " +
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(endsAt)) else ""
-        text = "Screen locked\nHold both volume buttons for 3 seconds to unlock$end"
-        setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
-        setPadding(48, 32, 48, 32)
+        setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
+        setPadding(40, 28, 40, 28)
         background = GradientDrawable().apply { setColor(0xDD000000.toInt()); cornerRadius = 32f }
-        alpha = 0f
+        visibility = GONE
     }
-    private val fadeOut = Runnable { hint.animate().alpha(0f).setDuration(400).start() }
+    private val lockBtn = TextView(ctx).apply {
+        text = "🔒"; textSize = 24f; gravity = Gravity.CENTER
+        background = circle(grey); visibility = GONE
+    }
+
+    private val hideHint = Runnable { hint.visibility = GONE }
+    private val hideButton = Runnable { if (!armed) lockBtn.visibility = GONE }
+    private val disarm = Runnable {
+        armed = false; lockBtn.background = circle(grey)
+        showHint("Cancelled", 1500)
+        postDelayed(hideButton, 4000)
+    }
+
+    private val screenTap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean { showButton(); return true }
+    })
+    private val buttonTap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean { arm(); return true }
+    })
 
     init {
         addView(hint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        addView(lockBtn, LayoutParams(size, size, Gravity.TOP or Gravity.START))
         if (blackout) {
             addView(View(ctx).apply { setBackgroundColor(Color.BLACK) },
                 LayoutParams(LayoutParams.MATCH_PARENT, dimen("status_bar_height"), Gravity.TOP))
@@ -129,12 +153,48 @@ private class LockView(ctx: Context, blackout: Boolean, endsAt: Long) : FrameLay
         return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
-    // Swallow everything; just flash the hint on touch.
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            removeCallbacks(fadeOut); hint.animate().cancel(); hint.alpha = 1f
-            postDelayed(fadeOut, 2500)
+    private fun showHint(text: String, ms: Long) {
+        hint.text = text; hint.visibility = VISIBLE
+        removeCallbacks(hideHint); postDelayed(hideHint, ms)
+    }
+
+    private fun showButton() {
+        if (!placed) { lockBtn.x = (width - size - 24 * density); lockBtn.y = height / 2f; placed = true }
+        lockBtn.visibility = VISIBLE
+        removeCallbacks(hideButton); postDelayed(hideButton, 6000)
+        val end = if (endsAt > 0) "\nAuto-unlocks at " +
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(endsAt)) else ""
+        showHint("Double-tap the lock button, then press a volume button$end", 3000)
+    }
+
+    private fun arm() {
+        armed = true; lockBtn.background = circle(green)
+        removeCallbacks(hideButton); removeCallbacks(disarm)
+        showHint("Now press a volume button", 6000)
+        postDelayed(disarm, 6000)
+    }
+
+    fun cleanup() { removeCallbacks(hideHint); removeCallbacks(hideButton); removeCallbacks(disarm) }
+
+    private fun onButton(ev: MotionEvent) {
+        buttonTap.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { dragging = true; offX = ev.x - lockBtn.x; offY = ev.y - lockBtn.y }
+            MotionEvent.ACTION_MOVE -> if (dragging) {
+                lockBtn.x = (ev.x - offX).coerceIn(0f, (width - size).toFloat())
+                lockBtn.y = (ev.y - offY).coerceIn(0f, (height - size).toFloat())
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
         }
+        if (!armed) { removeCallbacks(hideButton); postDelayed(hideButton, 6000) }
+    }
+
+    // Swallow everything. Only a double-tap on the screen, then a double-tap on the button, does anything.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val onBtn = lockBtn.visibility == VISIBLE &&
+            ev.x >= lockBtn.x && ev.x <= lockBtn.x + size && ev.y >= lockBtn.y && ev.y <= lockBtn.y + size
+        if (dragging || (ev.actionMasked == MotionEvent.ACTION_DOWN && onBtn)) onButton(ev)
+        else screenTap.onTouchEvent(ev)
         return true
     }
 }

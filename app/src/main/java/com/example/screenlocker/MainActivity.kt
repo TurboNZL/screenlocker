@@ -51,8 +51,7 @@ class MainActivity : Activity() {
         }.apply { textSize = 20f })
         root.addView(TextView(this).apply {
             setPadding(0, pad, 0, 0)
-            text = "To unlock: hold Volume Up + Volume Down together for 3 seconds. " +
-                "Open this app and tap LOCK SCREEN."
+            text = "To unlock: double-tap the screen to reveal a small lock button (drag it wherever you like), double-tap that button, then press a volume button."
         })
         setContentView(ScrollView(this).apply { addView(root) })
     }
