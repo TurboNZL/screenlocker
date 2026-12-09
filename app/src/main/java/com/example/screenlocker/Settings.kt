@@ -29,7 +29,7 @@ class StrPref(private val prefs: SharedPreferences, private val key: String, pri
 }
 
 /** Every setting, backed by the same SharedPreferences the services read. */
-class SettingsStore(prefs: SharedPreferences) {
+class SettingsStore(private val prefs: SharedPreferences) {
     val minutes = IntPref(prefs, "minutes", 0) // 0 = until I unlock it
     val floating = BoolPref(prefs, "floating", true)
     val indicator = BoolPref(prefs, "indicator", true)
