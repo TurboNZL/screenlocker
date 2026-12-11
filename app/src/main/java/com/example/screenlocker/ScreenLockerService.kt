@@ -38,20 +38,36 @@ class ScreenLockerService : AccessibilityService() {
 
     val dimmer by lazy { Dimmer(this) }
     val clicker by lazy { AutoClicker(this) }
+    val volume by lazy { VolumeControl(this) }
 
-    override fun onServiceConnected() { instance = this }
+    /** Set by the app while it records a volume pattern, so the keys reach it. */
+    @Volatile var bypassVolume = false
+
+    override fun onServiceConnected() {
+        instance = this
+        refreshPanels()
+    }
+
+    /** Re-post or remove the status panel notifications to match the settings. */
+    fun refreshPanels() { Panels.refresh(this); dimmer.refreshPanel() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        unlock(); removePending(); dimmer.hide(); clicker.close(); instance = null
+        unlock(); removePending(); dimmer.close(); volume.hide(); clicker.close(); Panels.cancelAll(this); instance = null
         return super.onUnbind(intent)
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val view = overlay ?: return false
         val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        val view = overlay
+        if (view == null) {
+            // Not locked: optionally handle the volume keys ourselves, with our own slider instead of the system popup.
+            if (bypassVolume || !getSharedPreferences("p", MODE_PRIVATE).getBoolean("vol_on", false)) return false
+            if (event.action == KeyEvent.ACTION_DOWN) volume.step(up)
+            return true
+        }
         val pressed = event.action == KeyEvent.ACTION_DOWN
         if (up) upDown = pressed else downDown = pressed
 
@@ -73,6 +89,13 @@ class ScreenLockerService : AccessibilityService() {
     fun dismissShade() {
         if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         else @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+    }
+
+    /** Start a lock from one of the entry points; whether it asks for the extra floating-button step is set per entry. */
+    fun lockFrom(entry: LockEntry) {
+        val p = getSharedPreferences("p", MODE_PRIVATE)
+        start(p.getInt("minutes", 0), p.getBoolean("blackout", false), p.getBoolean("dnd", false),
+            LockConfig.extraStep(p, entry))
     }
 
     val isLocked get() = overlay != null
@@ -137,7 +160,7 @@ class ScreenLockerService : AccessibilityService() {
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
-        val view = LockView(this, blackoutBars, endsAt, methods, indicator, holdMs) { unlock() }
+        val view = LockView(this, blackoutBars, endsAt, methods, indicator, holdMs, p.getBoolean("block_nav", true)) { unlock() }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

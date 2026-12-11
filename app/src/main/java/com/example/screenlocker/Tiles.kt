@@ -43,12 +43,8 @@ class LockTileService : BaseTile() {
     override fun toggle(svc: ScreenLockerService) {
         if (svc.isPending) { svc.removePending(); return }
         if (svc.isLocked) return
-        val p = getSharedPreferences("p", MODE_PRIVATE)
         svc.dismissShade()
-        Handler(Looper.getMainLooper()).postDelayed({
-            svc.start(p.getInt("minutes", 0), p.getBoolean("blackout", false),
-                p.getBoolean("dnd", false), p.getBoolean("floating", true))
-        }, 350)
+        Handler(Looper.getMainLooper()).postDelayed({ svc.lockFrom(LockEntry.TILE) }, 350)
     }
 }
 

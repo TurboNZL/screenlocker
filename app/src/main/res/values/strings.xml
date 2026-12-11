@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Screen Locker</string>
-    <string name="service_desc">Draws screen overlays (touch lock, dimmer, auto-clicker markers), reads the volume keys to unlock, and performs the taps you set up in the auto clicker. It does not read your screen content.</string>
+    <string name="service_desc">Draws screen overlays (touch lock, dimmer, auto-clicker markers), reads the volume keys (to unlock, and to show its own volume slider), and performs the taps you set up in the auto clicker. It does not read your screen content.</string>
+    <string name="shortcut_lock">Lock screen</string>
 </resources>

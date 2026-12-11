@@ -1,5 +1,25 @@
 package com.example.screenlocker
 
+import android.content.SharedPreferences
+
+/** Every way to start a lock. Each can independently require the extra step (a floating button to tap). */
+enum class LockEntry(val key: String, val label: String) {
+    APP("extra_app", "LOCK SCREEN button in this app"),
+    TILE("extra_tile", "Quick Settings tile"),
+    SHORTCUT("extra_shortcut", "Side key / \"Lock screen\" icon / icon long-press"),
+    PANEL("extra_panel", "Status panel button")
+}
+
+object LockConfig {
+    /** Defaults: instant for the shortcut, extra step elsewhere. App and tile honour the pre-split "floating" setting. */
+    fun defaultExtra(p: SharedPreferences, e: LockEntry): Boolean = when (e) {
+        LockEntry.APP, LockEntry.TILE -> p.getBoolean("floating", true)
+        LockEntry.SHORTCUT -> false
+        LockEntry.PANEL -> true
+    }
+    fun extraStep(p: SharedPreferences, e: LockEntry): Boolean = p.getBoolean(e.key, defaultExtra(p, e))
+}
+
 object Versions {
     /** True if [latest] (e.g. "v2026.12.9") is a higher version than [current] ("2026.12.8"). */
     fun isNewer(latest: String, current: String): Boolean {
