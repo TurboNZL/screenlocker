@@ -34,7 +34,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
     val extra = LockEntry.values().associateWith { BoolPref(prefs, it.key, LockConfig.defaultExtra(prefs, it)) }
     val blockNav = BoolPref(prefs, "block_nav", true)
     val lockPanel = BoolPref(prefs, "lock_panel", false)
-    val volOn = BoolPref(prefs, "vol_on", false)
+    val volOn = BoolPref(prefs, "vol_on", true)
     val volPanel = BoolPref(prefs, "vol_panel", false)
     val dimPanel = BoolPref(prefs, "dim_panel", false)
     val indicator = BoolPref(prefs, "indicator", true)
@@ -74,7 +74,6 @@ class Actions(
     val askNotifications: () -> Unit = {},
     val toggleRecording: () -> Unit = {},
     val toggleDimmer: () -> Unit = {},
-    val showDimSlider: () -> Unit = {},
     val showVolumePanel: () -> Unit = {},
     val panelsChanged: () -> Unit = {},
     val dimLevelChanged: (Int) -> Unit = {},

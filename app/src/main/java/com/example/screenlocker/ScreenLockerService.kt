@@ -40,9 +40,6 @@ class ScreenLockerService : AccessibilityService() {
     val clicker by lazy { AutoClicker(this) }
     val volume by lazy { VolumeControl(this) }
 
-    /** Set by the app while it records a volume pattern, so the keys reach it. */
-    @Volatile var bypassVolume = false
-
     override fun onServiceConnected() {
         instance = this
         refreshPanels()
@@ -61,17 +58,8 @@ class ScreenLockerService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-        val view = overlay
-        if (view == null) {
-            // Not locked: optionally handle the volume keys ourselves, with our own slider instead of the system popup.
-            if (bypassVolume || !getSharedPreferences("p", MODE_PRIVATE).getBoolean("vol_on", false)) return false
-            when {
-                event.action == KeyEvent.ACTION_UP -> stopRepeat()
-                event.repeatCount == 0 -> startRepeat(up)
-                // Auto-repeat events (if the system sends any) are ignored: we drive our own repeat below.
-            }
-            return true
-        }
+        // Not locked: leave the volume keys to the system.
+        val view = overlay ?: return false
         val pressed = event.action == KeyEvent.ACTION_DOWN
         if (up) upDown = pressed else downDown = pressed
 
@@ -82,6 +70,14 @@ class ScreenLockerService : AccessibilityService() {
             val now = SystemClock.uptimeMillis()
             val key = if (up) 'U' else 'D'
             if (matchers.map { it.press(key, now) }.any { it }) { unlock(); return true }
+        }
+        // While locked the keys still change the volume (own pill, hold to repeat), alongside the unlock methods.
+        if (getSharedPreferences("p", MODE_PRIVATE).getBoolean("vol_on", true)) {
+            when {
+                !pressed -> stopRepeat()
+                upDown && downDown -> stopRepeat()
+                event.repeatCount == 0 -> startRepeat(up)
+            }
         }
         // Hold both volume keys: the lock button fills up.
         if (Unlock.HOLD_VOLUMES in view.methods) {

@@ -114,17 +114,16 @@ private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
         store.lockPanel.value = it; a.panelsChanged()
     }
     Note("Side key (Samsung): Settings → Apps → Choose default apps → Digital assistant app → Screen Locker, then Settings → Advanced features → " +
-        "Side key → Press and hold → Wake Bixby. Holding the side key then locks. (Screen Locker is not a real assistant; it only borrows that slot.) " +
-        "There is also a \"Lock screen\" icon, and long-pressing the app icon offers it too.")
+        "Side key → Press and hold → Digital assistant. Holding the side key then locks. (Screen Locker isn't a real assistant; it only borrows that slot.)")
 
-    Header("Volume controls")
-    Note("Takes over the hardware volume keys: the volume changes without the system popup, and a slider appears on the right edge instead. " +
-        "Drag it, or tap the icon at its foot to switch between Media and Ring. During calls the keys control call volume. Locked, the keys only unlock.")
-    SwitchRow("Use my own volume slider instead of the system one", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
+    Header("Volume while locked")
+    Note("While the screen is locked the volume keys still change the volume (media, or call volume during a call), with a small pill instead of the " +
+        "system popup. Hold a key to keep going. Unlocked, the system handles the keys as usual. Unlock patterns that use the volume keys still work.")
+    SwitchRow("Volume keys change the volume while locked", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
     SwitchRow("Status panel button: keep a notification with Volume Down / Up", store.volPanel.value, "sw_vol_panel") {
         store.volPanel.value = it; a.panelsChanged()
     }
-    Button(onClick = a.showVolumePanel, modifier = Modifier.testTag("vol_show")) { Text("Show the slider now") }
+    OutlinedButton(onClick = a.showVolumePanel, modifier = Modifier.testTag("vol_show")) { Text("Preview the volume pill") }
 
     Header("Unlock methods")
     Note("Use as many as you like. Any one of them unlocks.")
@@ -158,7 +157,7 @@ private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
 private fun DimmerTab(store: SettingsStore, ui: UiState, a: Actions) {
     Header("Screen dimmer", first = true)
     Note("Dims everything below your minimum brightness, including the status bar and notification panel. Touches pass straight through. " +
-        "Android notifications can't hold a slider, so the notification has Less / More / Slider buttons: Slider pops up a draggable brightness slider on the left edge.")
+        "Android doesn't let apps add to the system brightness slider, so the notification has Less / More / Off buttons.")
     Text("Dim level: ${store.dimLevel.value}%", Modifier.testTag("dim_text"))
     Slider(value = store.dimLevel.value.toFloat(), valueRange = 0f..90f, modifier = Modifier.testTag("dim_slider"),
         onValueChange = { store.dimLevel.value = it.toInt(); a.dimLevelChanged(it.toInt()) })
@@ -169,7 +168,6 @@ private fun DimmerTab(store: SettingsStore, ui: UiState, a: Actions) {
     Button(onClick = a.toggleDimmer, modifier = Modifier.testTag("dim_toggle")) {
         Text(if (ui.dimOn) "Turn dimmer off" else "Turn dimmer on")
     }
-    OutlinedButton(onClick = a.showDimSlider, modifier = Modifier.testTag("dim_slider_show")) { Text("Show the slider now") }
 }
 
 @Composable

@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 enum class LockEntry(val key: String, val label: String) {
     APP("extra_app", "LOCK SCREEN button in this app"),
     TILE("extra_tile", "Quick Settings tile"),
-    SHORTCUT("extra_shortcut", "Side key / \"Lock screen\" icon / icon long-press"),
+    SHORTCUT("extra_shortcut", "Side key (digital assistant)"),
     PANEL("extra_panel", "Status panel button")
 }
 

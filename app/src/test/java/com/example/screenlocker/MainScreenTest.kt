@@ -45,7 +45,7 @@ class MainScreenTest {
         assertTrue(store.extra.getValue(LockEntry.TILE).value)
         assertTrue(store.extra.getValue(LockEntry.PANEL).value)
         assertTrue(!store.extra.getValue(LockEntry.SHORTCUT).value) // ...but the shortcut locks instantly
-        assertTrue(!store.volOn.value)                              // system volume UI untouched until enabled
+        assertTrue(store.volOn.value)                               // locked volume pill on by default
         assertTrue(!store.blackout.value)
     }
 

@@ -72,8 +72,8 @@ class PanelActionReceiver : BroadcastReceiver() {
                 s.dismissShade()
                 Handler(Looper.getMainLooper()).postDelayed({ s.lockFrom(LockEntry.PANEL) }, 350)
             }
-            Panels.VOL_UP -> s.volume.step(true, showPanel = false)
-            Panels.VOL_DOWN -> s.volume.step(false, showPanel = false)
+            Panels.VOL_UP -> s.volume.step(true, showPill = false)
+            Panels.VOL_DOWN -> s.volume.step(false, showPill = false)
         }
     }
 }

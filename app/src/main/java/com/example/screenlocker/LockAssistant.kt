@@ -2,13 +2,16 @@ package com.example.screenlocker
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognitionService
+import android.speech.SpeechRecognizer
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 
 /**
- * Registers Screen Locker as a "digital assistant" so the side key's hold action (Samsung: Wake Bixby)
+ * Registers Screen Locker as a "digital assistant" so the side key's hold action (Samsung: Press and hold → Digital assistant)
  * can launch it. Invoking the assistant just starts a lock, from the shortcut entry point.
  */
 class LockAssistantService : VoiceInteractionService()
@@ -33,4 +36,11 @@ class LockAssistActivity : Activity() {
         finish()
         overridePendingTransition(0, 0)
     }
+}
+
+/** Stub: Android only offers a voice interaction service as an assistant if it names a recognition service. */
+class LockRecognitionService : RecognitionService() {
+    override fun onStartListening(recognizerIntent: Intent?, listener: Callback?) { listener?.error(SpeechRecognizer.ERROR_CLIENT) }
+    override fun onCancel(listener: Callback?) {}
+    override fun onStopListening(listener: Callback?) {}
 }
