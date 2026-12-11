@@ -5,6 +5,9 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
+import android.os.Build
+import android.view.WindowInsets
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.GestureDetector
@@ -28,6 +31,7 @@ internal class LockView(
     val methods: Set<Unlock>,
     indicator: Boolean,
     private val holdMs: Long,
+    private val blockNav: Boolean,
     private val onUnlock: () -> Unit
 ) : FrameLayout(ctx) {
     private val density = resources.displayMetrics.density
@@ -95,6 +99,27 @@ internal class LockView(
             addView(View(ctx).apply { setBackgroundColor(Color.BLACK) },
                 LayoutParams(LayoutParams.MATCH_PARENT, dimen("navigation_bar_height"), Gravity.BOTTOM))
         }
+    }
+
+    // Best effort against the swipe-up that reveals the navigation bar: claim the whole screen from the
+    // system gesture detector, and black out the nav bar area whenever the window sees it appear.
+    private val navCover = View(ctx).apply { setBackgroundColor(Color.BLACK); visibility = GONE }
+
+    init {
+        if (blockNav) {
+            addView(navCover, LayoutParams(LayoutParams.MATCH_PARENT, dimen("navigation_bar_height"), Gravity.BOTTOM))
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bottom = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+                navCover.visibility = if (bottom > 0) VISIBLE else GONE
+                v.onApplyWindowInsets(insets)
+            }
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (blockNav && Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, r - l, b - t))
     }
 
     private fun dimen(name: String): Int {

@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
                 val s = svc()
                 if (s == null) toast("Enable the accessibility service first")
                 else {
-                    s.start(store.minutes.value, store.blackout.value, store.dnd.value, store.floating.value)
+                    s.lockFrom(LockEntry.APP)
                     moveTaskToBack(true) // return to the previous app; the shield stays on top
                 }
             },
@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
                     refresh()
                 }
             },
+            showDimSlider = { svc()?.dimmer?.showSlider() ?: toast("Enable the accessibility service first") },
+            showVolumePanel = { svc()?.volume?.show() ?: toast("Enable the accessibility service first") },
+            panelsChanged = { requestNotificationPermission(); svc()?.refreshPanels() },
             dimLevelChanged = { svc()?.dimmer?.let { d -> if (d.isOn) d.setLevel(it) } },
             dimStatusChanged = { svc()?.dimmer?.let { d -> if (d.isOn) d.show(store.dimLevel.value, store.dimStatus.value) } },
             toggleClicker = {
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
         if (!ui.recording) { ui.recording = true; ui.recorded = "" }
         else if (ui.recorded.isEmpty()) toast("Press at least one volume key")
         else { store.pattern.value = ui.recorded; ui.recording = false }
+        svc()?.bypassVolume = ui.recording // let the volume keys reach this screen while recording
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -138,5 +142,6 @@ class MainActivity : ComponentActivity() {
         store.dimLevel.reload()
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() { super.onResume(); refresh(); svc()?.bypassVolume = ui.recording }
+    override fun onPause() { svc()?.bypassVolume = false; super.onPause() }
 }

@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="lock_now" android:enabled="true" android:icon="@drawable/ic_lock"
+        android:shortcutShortLabel="@string/shortcut_lock" android:shortcutLongLabel="@string/shortcut_lock">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.example.screenlocker"
+            android:targetClass="com.example.screenlocker.LockShortcutActivity" />
+    </shortcut>
+</shortcuts>

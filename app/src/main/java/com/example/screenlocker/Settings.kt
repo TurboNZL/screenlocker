@@ -31,7 +31,12 @@ class StrPref(private val prefs: SharedPreferences, private val key: String, pri
 /** Every setting, backed by the same SharedPreferences the services read. */
 class SettingsStore(private val prefs: SharedPreferences) {
     val minutes = IntPref(prefs, "minutes", 0) // 0 = until I unlock it
-    val floating = BoolPref(prefs, "floating", true)
+    val extra = LockEntry.values().associateWith { BoolPref(prefs, it.key, LockConfig.defaultExtra(prefs, it)) }
+    val blockNav = BoolPref(prefs, "block_nav", true)
+    val lockPanel = BoolPref(prefs, "lock_panel", false)
+    val volOn = BoolPref(prefs, "vol_on", false)
+    val volPanel = BoolPref(prefs, "vol_panel", false)
+    val dimPanel = BoolPref(prefs, "dim_panel", false)
     val indicator = BoolPref(prefs, "indicator", true)
     val blackout = BoolPref(prefs, "blackout", false)
     val dnd = BoolPref(prefs, "dnd", false)
@@ -69,6 +74,9 @@ class Actions(
     val askNotifications: () -> Unit = {},
     val toggleRecording: () -> Unit = {},
     val toggleDimmer: () -> Unit = {},
+    val showDimSlider: () -> Unit = {},
+    val showVolumePanel: () -> Unit = {},
+    val panelsChanged: () -> Unit = {},
     val dimLevelChanged: (Int) -> Unit = {},
     val dimStatusChanged: () -> Unit = {},
     val toggleClicker: () -> Unit = {},
