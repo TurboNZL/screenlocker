@@ -19,7 +19,6 @@ object Panels {
     const val LOCK = "com.example.screenlocker.PANEL_LOCK"
     const val VOL_UP = "com.example.screenlocker.PANEL_VOL_UP"
     const val VOL_DOWN = "com.example.screenlocker.PANEL_VOL_DOWN"
-    const val VOL_SLIDER = "com.example.screenlocker.PANEL_VOL_SLIDER"
     private const val CHANNEL = "panel"
     private const val LOCK_ID = 3
     private const val VOL_ID = 4
@@ -56,8 +55,7 @@ object Panels {
             .setContentText(if (level != null) "$level%" else "Enable the accessibility service")
             .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
             .addAction(action(ctx, VOL_DOWN, "Down", R.drawable.ic_volume))
-            .addAction(action(ctx, VOL_UP, "Up", R.drawable.ic_volume))
-            .addAction(action(ctx, VOL_SLIDER, "Slider", R.drawable.ic_volume)).build())
+            .addAction(action(ctx, VOL_UP, "Up", R.drawable.ic_volume)).build())
     }
 
     fun cancelAll(ctx: Context) {
@@ -76,7 +74,6 @@ class PanelActionReceiver : BroadcastReceiver() {
             }
             Panels.VOL_UP -> s.volume.step(true, showPanel = false)
             Panels.VOL_DOWN -> s.volume.step(false, showPanel = false)
-            Panels.VOL_SLIDER -> { s.dismissShade(); Handler(Looper.getMainLooper()).postDelayed({ s.volume.show() }, 350) }
         }
     }
 }

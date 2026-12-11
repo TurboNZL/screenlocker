@@ -54,7 +54,7 @@ class ScreenLockerService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        unlock(); removePending(); dimmer.close(); volume.hide(); clicker.close(); Panels.cancelAll(this); instance = null
+        stopRepeat(); unlock(); removePending(); dimmer.close(); volume.hide(); clicker.close(); Panels.cancelAll(this); instance = null
         return super.onUnbind(intent)
     }
 
@@ -65,7 +65,11 @@ class ScreenLockerService : AccessibilityService() {
         if (view == null) {
             // Not locked: optionally handle the volume keys ourselves, with our own slider instead of the system popup.
             if (bypassVolume || !getSharedPreferences("p", MODE_PRIVATE).getBoolean("vol_on", false)) return false
-            if (event.action == KeyEvent.ACTION_DOWN) volume.step(up)
+            when {
+                event.action == KeyEvent.ACTION_UP -> stopRepeat()
+                event.repeatCount == 0 -> startRepeat(up)
+                // Auto-repeat events (if the system sends any) are ignored: we drive our own repeat below.
+            }
             return true
         }
         val pressed = event.action == KeyEvent.ACTION_DOWN
@@ -85,6 +89,21 @@ class ScreenLockerService : AccessibilityService() {
         }
         return true // volume keys do nothing else while locked
     }
+
+    private var repeater: Runnable? = null
+
+    /** Step once now, then keep stepping every 90 ms after a short delay, until the key is released. */
+    private fun startRepeat(up: Boolean) {
+        stopRepeat()
+        volume.step(up)
+        val r = object : Runnable {
+            override fun run() { volume.step(up); handler.postDelayed(this, 90) }
+        }
+        repeater = r
+        handler.postDelayed(r, 400)
+    }
+
+    private fun stopRepeat() { repeater?.let { handler.removeCallbacks(it) }; repeater = null }
 
     fun dismissShade() {
         if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
@@ -146,7 +165,7 @@ class ScreenLockerService : AccessibilityService() {
 
     fun lock(minutes: Int, blackoutBars: Boolean, dnd: Boolean) {
         if (overlay != null) return
-        removePending(); clicker.close()
+        stopRepeat(); removePending(); clicker.close()
         val p = getSharedPreferences("p", MODE_PRIVATE)
         val methods = Unlock.parseList(p.getString("unlock_list", Unlock.DEFAULT_LIST))
             .ifEmpty { listOf(Unlock.HOLD_BUTTON) }.toSet()

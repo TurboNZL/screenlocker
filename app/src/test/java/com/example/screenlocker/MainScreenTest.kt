@@ -80,7 +80,7 @@ class MainScreenTest {
         ui.update = UpdateInfo("v2026.12.10", "https://example.invalid/app.apk")
         ui.updateStatus = "Update available: v2026.12.10"
         show(Actions(installUpdate = { installed = true }))
-        rule.onNodeWithTag("tab_4").performClick()
+        rule.onNodeWithTag("tab_3").performClick()
         rule.onNodeWithText("Install v2026.12.10").performClick()
         assertTrue(installed)
     }
@@ -94,13 +94,12 @@ class MainScreenTest {
     @Test fun overlaysLiveOnTheirOwnTabs() {
         show()
         rule.onNodeWithTag("lock").assertExists()
+        rule.onNodeWithTag("sw_vol_on").assertExists() // volume belongs to the lock page
         rule.onNodeWithTag("dim_slider").assertDoesNotExist()
         rule.onNodeWithTag("tab_1").performClick()
-        rule.onNodeWithTag("sw_vol_on").assertExists()
+        rule.onNodeWithTag("dim_slider").assertExists()
         rule.onNodeWithTag("lock").assertDoesNotExist()
         rule.onNodeWithTag("tab_2").performClick()
-        rule.onNodeWithTag("dim_slider").assertExists()
-        rule.onNodeWithTag("tab_3").performClick()
         rule.onNodeWithTag("clicker_toggle").assertExists()
     }
 
@@ -119,7 +118,6 @@ class MainScreenTest {
         show(Actions(panelsChanged = { changed++ }))
         rule.onNodeWithTag("sw_lock_panel").performClick()
         assertTrue(store.lockPanel.value)
-        rule.onNodeWithTag("tab_1").performClick()
         rule.onNodeWithTag("sw_vol_panel").performClick()
         assertTrue(store.volPanel.value)
         assertEquals(2, changed)

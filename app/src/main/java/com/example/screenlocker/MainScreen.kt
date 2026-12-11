@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
 
 private val Accent = Color(0xFF7CC4FF)
 
-private val tabs = listOf("Lock", "Volume", "Dimmer", "Clicker", "About")
+private val tabs = listOf("Lock", "Dimmer", "Clicker", "About")
 
 @Composable
 fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
@@ -72,9 +72,8 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
                 when (tab) {
                     0 -> LockTab(store, ui, a)
-                    1 -> VolumeTab(store, a)
-                    2 -> DimmerTab(store, ui, a)
-                    3 -> ClickerTab(store, ui, a)
+                    1 -> DimmerTab(store, ui, a)
+                    2 -> ClickerTab(store, ui, a)
                     else -> AboutTab(ui, a)
                 }
             }
@@ -114,8 +113,18 @@ private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
     SwitchRow("Status panel button: keep a notification with a Lock button", store.lockPanel.value, "sw_lock_panel") {
         store.lockPanel.value = it; a.panelsChanged()
     }
-    Note("Side key (Samsung): Settings → Advanced features → Side key → Press and hold → Open app → pick \"Lock screen\". " +
-        "It's a second app icon; long-pressing the Screen Locker icon also offers it.")
+    Note("Side key (Samsung): Settings → Apps → Choose default apps → Digital assistant app → Screen Locker, then Settings → Advanced features → " +
+        "Side key → Press and hold → Wake Bixby. Holding the side key then locks. (Screen Locker is not a real assistant; it only borrows that slot.) " +
+        "There is also a \"Lock screen\" icon, and long-pressing the app icon offers it too.")
+
+    Header("Volume controls")
+    Note("Takes over the hardware volume keys: the volume changes without the system popup, and a slider appears on the right edge instead. " +
+        "Drag it, or tap the icon at its foot to switch between Media and Ring. During calls the keys control call volume. Locked, the keys only unlock.")
+    SwitchRow("Use my own volume slider instead of the system one", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
+    SwitchRow("Status panel button: keep a notification with Volume Down / Up", store.volPanel.value, "sw_vol_panel") {
+        store.volPanel.value = it; a.panelsChanged()
+    }
+    Button(onClick = a.showVolumePanel, modifier = Modifier.testTag("vol_show")) { Text("Show the slider now") }
 
     Header("Unlock methods")
     Note("Use as many as you like. Any one of them unlocks.")
@@ -143,18 +152,6 @@ private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
     Spacer(Modifier.height(12.dp))
     Button(onClick = a.lock, modifier = Modifier.fillMaxWidth().testTag("lock")) { Text("LOCK SCREEN", fontSize = 20.sp) }
     if (ui.pending) OutlinedButton(onClick = a.removeFloating) { Text("Remove floating button") }
-}
-
-@Composable
-private fun VolumeTab(store: SettingsStore, a: Actions) {
-    Header("Volume controls", first = true)
-    Note("Takes over the hardware volume keys: the volume changes without the system popup, and a slider appears on the right edge instead. " +
-        "Drag it, or tap the icon at its foot to switch between Media and Ring. During calls the keys control call volume.")
-    SwitchRow("Use my own volume slider instead of the system one", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
-    SwitchRow("Status panel button: keep a notification with Down / Up / Slider", store.volPanel.value, "sw_vol_panel") {
-        store.volPanel.value = it; a.panelsChanged()
-    }
-    Button(onClick = a.showVolumePanel, modifier = Modifier.testTag("vol_show")) { Text("Show the slider now") }
 }
 
 @Composable
