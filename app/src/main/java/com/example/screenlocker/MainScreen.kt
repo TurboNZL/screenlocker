@@ -92,10 +92,10 @@ private fun Note(t: String) = Text(t, color = Color(0xFFBBBBBB))
 @Composable
 private fun ModeRow(label: String, mode: String, tag: String, store: SettingsStore) {
     Row(
-        Modifier.fillMaxWidth().selectable(store.lockMode.value == mode, role = Role.RadioButton) { store.lockMode.value = mode },
+        Modifier.fillMaxWidth().testTag(tag).selectable(store.lockMode.value == mode, role = Role.RadioButton) { store.lockMode.value = mode },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = store.lockMode.value == mode, onClick = null, modifier = Modifier.testTag(tag))
+        RadioButton(selected = store.lockMode.value == mode, onClick = null)
         Text(label, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
     }
 }
