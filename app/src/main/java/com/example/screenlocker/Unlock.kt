@@ -1,15 +1,13 @@
 package com.example.screenlocker
 
-/** Ways to unlock. Any number can be enabled in the app. */
+/** Unlock methods other than recorded volume patterns (those are a list of their own). */
 enum class Unlock(val label: String) {
     NONE("Off"),
-    DOUBLE_VOLUME_DOWN("Double press volume down"),
-    VOLUME_PATTERN("Recorded volume key pattern"),
     SIDE_HOLD("Hold the side key"),
     HOLD_BUTTON("On-screen button");
 
     companion object {
-        const val DEFAULT_LIST = "DOUBLE_VOLUME_DOWN"
+        const val DEFAULT_LIST = ""
         val choices: List<Unlock> get() = values().filter { it != NONE }
         fun from(s: String?): Unlock = values().firstOrNull { it.name == s } ?: NONE
         fun parseList(s: String?): List<Unlock> =

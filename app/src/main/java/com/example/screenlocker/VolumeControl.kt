@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 /**
  * While the screen is locked, the volume keys can change the volume (media, or call volume during a call)
- * without the system popup; a small Material 3 pill shows the level, or the unlock progress.
+ * without the system popup; a small Material 3 slider at the bottom shows the level.
  */
 class VolumeControl(svc: AccessibilityService) {
     private val am = svc.getSystemService(AudioManager::class.java)
@@ -33,9 +33,7 @@ class VolumeControl(svc: AccessibilityService) {
         runCatching { am.adjustStreamVolume(stream(), if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0) }
     }
 
-    fun showLevel() { val f = fraction(); pill.show(f, false, "${(f * 100).roundToInt()}") }
-
-    fun showProgress(f: Float, label: String, animate: Boolean) = pill.show(f, true, label, animate)
+    fun showLevel() { val f = fraction(); pill.show(f, "${(f * 100).roundToInt()}") }
 
     fun hide() = pill.remove()
 }

@@ -75,10 +75,25 @@ class LogicTest {
     }
 
     @Test fun unlockListParsing() {
-        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN), Unlock.parseList(null))
-        assertEquals(listOf(Unlock.HOLD_BUTTON), Unlock.parseList("HOLD_BUTTON,bogus,HOLD_VOLUMES,HOLD_BUTTON"))
-        assertTrue(Unlock.parseList("").isEmpty())
-        assertEquals("SIDE_HOLD,VOLUME_PATTERN", Unlock.serialize(listOf(Unlock.SIDE_HOLD, Unlock.VOLUME_PATTERN)))
+        assertTrue(Unlock.parseList(null).isEmpty())
+        assertEquals(listOf(Unlock.HOLD_BUTTON), Unlock.parseList("HOLD_BUTTON,bogus,DOUBLE_VOLUME_DOWN,HOLD_BUTTON"))
+        assertEquals("SIDE_HOLD,HOLD_BUTTON", Unlock.serialize(listOf(Unlock.SIDE_HOLD, Unlock.HOLD_BUTTON)))
+    }
+
+    @Test fun olderSettingsMigrateToRecordedPatterns() {
+        // Nothing stored yet (fresh install): the default double press, as a pattern.
+        assertEquals(listOf("D D"), Patterns.migrate(null, null, null))
+        // Older list with the double-press method, a recorded pattern and the button.
+        assertEquals(listOf("D D", "U D"), Patterns.migrate(null, "DOUBLE_VOLUME_DOWN,VOLUME_PATTERN,HOLD_BUTTON", "UD"))
+        // Older list that only had the button: no patterns.
+        assertTrue(Patterns.migrate(null, "HOLD_BUTTON", null).isEmpty())
+        // Once stored, the stored list wins (and empties are dropped).
+        assertEquals(listOf("D~300 D", "U"), Patterns.migrate("D~300 D||U", "DOUBLE_VOLUME_DOWN", null))
+    }
+
+    @Test fun describesPatternsForTheLockHint() {
+        assertEquals("double-press Volume Down", Patterns.describe(Patterns.DOUBLE_DOWN))
+        assertEquals("enter your recorded volume pattern", Patterns.describe(Patterns.parse("U D")))
     }
 
     private fun at(h: Int, m: Int): Long = Calendar.getInstance().apply {

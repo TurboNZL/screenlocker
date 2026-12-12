@@ -2,7 +2,11 @@ package com.example.screenlocker
 
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ import androidx.compose.runtime.setValue
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -47,8 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val Accent = Color(0xFF7CC4FF)
 
 private val tabs = listOf("Lock", "Dimmer", "Clicker", "About")
 
@@ -68,7 +71,7 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
                     }
                 }
             }
-            ScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Black, contentColor = Accent, edgePadding = 12.dp) {
+            ScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Black, contentColor = MaterialTheme.colorScheme.primary, edgePadding = 12.dp) {
                 tabs.forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, modifier = Modifier.testTag("tab_$i"),
                         text = { Text(t) })
@@ -79,7 +82,7 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
                     0 -> LockTab(store, ui, a)
                     1 -> DimmerTab(store, ui, a)
                     2 -> ClickerTab(store, ui, a)
-                    else -> AboutTab(ui, a)
+                    else -> AboutTab(store, ui, a)
                 }
             }
         }
@@ -115,18 +118,20 @@ private fun SideKeySetup(ui: UiState, a: Actions) {
 }
 
 @Composable
+private fun PatternSettings(k: Int, store: SettingsStore, ui: UiState, a: Actions) {
+    val steps = Patterns.parse(store.patterns.getOrNull(k) ?: "")
+    Note("Tap or hold the volume keys. A press held for a quarter second or more is recorded as a hold. " +
+        "The lock pill fills green with each step, and your volume is put back when it unlocks.")
+    Text("Pattern: " + if (steps.isEmpty()) "(not recorded yet)" else Patterns.symbols(steps), Modifier.testTag("pattern_$k"))
+    if (ui.recordingIndex == k) Text("Press your volume keys now: " + Patterns.symbols(Patterns.parse(ui.recorded)), Modifier.testTag("recording"))
+    OutlinedButton(onClick = { a.toggleRecording(k) }, modifier = Modifier.testTag("record_$k")) {
+        Text(if (ui.recordingIndex == k) "Save pattern" else if (steps.isEmpty()) "Record pattern (up to 10 steps)" else "Record again")
+    }
+}
+
+@Composable
 private fun MethodSettings(m: Unlock, store: SettingsStore, ui: UiState, a: Actions) {
     when (m) {
-        Unlock.DOUBLE_VOLUME_DOWN -> Note("Press Volume Down twice. Your volume stays where it was.")
-        Unlock.VOLUME_PATTERN -> {
-            Note("Tap or hold the volume keys. A press held for a quarter second or more is recorded as a hold. " +
-                "The pill (and the on-screen button, if showing) fills green with each step.")
-            Text("Pattern: " + Patterns.symbols(Patterns.parse(store.pattern.value)), Modifier.testTag("pattern"))
-            if (ui.recording) Text("Press your volume keys now: " + Patterns.symbols(Patterns.parse(ui.recorded)), Modifier.testTag("recording"))
-            OutlinedButton(onClick = a.toggleRecording, modifier = Modifier.testTag("record")) {
-                Text(if (ui.recording) "Save pattern" else "Record my volume pattern (up to 10 steps)")
-            }
-        }
         Unlock.SIDE_HOLD -> {
             Note("Hold the side key while locked. This only works once Screen Locker is your digital assistant.")
             SideKeySetup(ui, a)
@@ -193,27 +198,46 @@ private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
     Note("The extra step is a small movable button you tap to start the lock. Off = it locks instantly.")
 
     Header("Unlock methods")
-    store.methods.forEachIndexed { i, m ->
-        Row(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }.testTag("method_$i"),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text((if (open == i) "▾ " else "▸ ") + m.label, Modifier.weight(1f).padding(vertical = 12.dp))
-            TextButton(enabled = store.methods.size > 1, onClick = {
-                store.methods = store.methods.toMutableList().also { it.removeAt(i) }; open = -1
-            }, modifier = Modifier.testTag("remove_$i")) { Text("Remove") }
-        }
-        if (open == i) Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) { MethodSettings(m, store, ui, a) }
+    val nPat = store.patterns.size
+    val total = nPat + store.methods.size
+    store.patterns.forEachIndexed { k, pat ->
+        val steps = Patterns.parse(pat)
+        MethodRow(k, "Volume pattern: " + if (steps.isEmpty()) "(not recorded)" else Patterns.symbols(steps), total > 1, open == k,
+            { open = if (open == k) -1 else k },
+            { store.patterns = store.patterns.toMutableList().also { it.removeAt(k) }; open = -1 }) { PatternSettings(k, store, ui, a) }
+    }
+    store.methods.forEachIndexed { j, m ->
+        val i = nPat + j
+        MethodRow(i, m.label, total > 1, open == i, { open = if (open == i) -1 else i },
+            { store.methods = store.methods.toMutableList().also { it.removeAt(j) }; open = -1 }) { MethodSettings(m, store, ui, a) }
     }
     val unused = Unlock.choices.filter { it !in store.methods }
     Box {
-        Button(enabled = unused.isNotEmpty(), onClick = { addMenu = true }, modifier = Modifier.testTag("add_method")) { Text("Add unlock method") }
+        Button(onClick = { addMenu = true }, modifier = Modifier.testTag("add_method")) { Text("Add unlock method") }
         DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+            DropdownMenuItem(text = { Text("Recorded volume pattern") }, modifier = Modifier.testTag("add_pattern"), onClick = {
+                addMenu = false
+                store.patterns = store.patterns + ""
+                open = store.patterns.size - 1
+                a.toggleRecording(store.patterns.size - 1) // start recording straight away
+            })
             unused.forEach {
                 DropdownMenuItem(text = { Text(it.label) }, onClick = {
-                    addMenu = false; store.methods = store.methods + it; open = store.methods.size - 1
+                    addMenu = false; store.methods = store.methods + it; open = store.patterns.size + store.methods.size - 1
                 })
             }
         }
     }
+}
+
+@Composable
+private fun MethodRow(i: Int, title: String, canRemove: Boolean, open: Boolean, onToggle: () -> Unit, onRemove: () -> Unit,
+                      content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).testTag("method_$i"), verticalAlignment = Alignment.CenterVertically) {
+        Text((if (open) "▾ " else "▸ ") + title, Modifier.weight(1f).padding(vertical = 12.dp))
+        TextButton(enabled = canRemove, onClick = onRemove, modifier = Modifier.testTag("remove_$i")) { Text("Remove") }
+    }
+    if (open) Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) { content() }
 }
 
 @Composable
@@ -233,6 +257,9 @@ private fun DimmerTab(store: SettingsStore, ui: UiState, a: Actions) {
             onValueChange = { store.dimLevel.value = it.toInt(); a.dimLevelChanged(it.toInt()) })
     }
     SwitchRow("Include the status bar", store.dimStatus.value, "sw_dim_status") { store.dimStatus.value = it; a.dimStatusChanged() }
+    SwitchRow("Keep the dimmer notification while the dimmer is off", store.dimPanel.value, "sw_dim_panel") {
+        store.dimPanel.value = it; a.panelsChanged()
+    }
     Button(onClick = a.toggleDimmer, modifier = Modifier.testTag("dim_toggle")) {
         Text(if (ui.dimOn) "Turn dimmer off" else "Turn dimmer on")
     }
@@ -251,8 +278,22 @@ private fun ClickerTab(store: SettingsStore, ui: UiState, a: Actions) {
 }
 
 @Composable
-private fun AboutTab(ui: UiState, a: Actions) {
-    Header("Updates", first = true)
+private fun AboutTab(store: SettingsStore, ui: UiState, a: Actions) {
+    Header("Accent colour", first = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Accent.values().forEach { ac ->
+            val selected = store.accent.value == ac.name
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(ac.argb))
+                .border(if (selected) 3.dp else 0.dp, Color.White, CircleShape)
+                .clickable { store.accent.value = ac.name; a.accentChanged() }
+                .testTag("accent_${ac.name}"))
+        }
+    }
+    SwitchRow("App icon follows the accent colour", store.iconFollows.value, "sw_icon_follows") {
+        store.iconFollows.value = it; a.accentChanged()
+    }
+
+    Header("Updates")
     Text("Installed: ${ui.currentVersion}", Modifier.testTag("version"))
     OutlinedButton(onClick = a.checkUpdate, modifier = Modifier.testTag("check_update")) { Text("Check for updates") }
     ui.update?.let {
@@ -266,7 +307,7 @@ private fun AboutTab(ui: UiState, a: Actions) {
 @Composable
 private fun Header(t: String, first: Boolean = false) {
     if (!first) Spacer(Modifier.height(20.dp))
-    Text(t, fontSize = 20.sp, color = Accent)
+    Text(t, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
     Spacer(Modifier.height(4.dp))
 }
 

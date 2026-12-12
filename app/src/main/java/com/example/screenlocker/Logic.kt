@@ -36,6 +36,25 @@ object Patterns {
         }
     }
 
+    /** All recorded patterns, as stored ("D D|U U D D"). Migrates the older settings: the double-press method and the single recorded pattern. */
+    fun load(p: SharedPreferences): List<String> =
+        migrate(p.getString("patterns", null), p.getString("unlock_list", null), p.getString("pattern", null))
+
+    fun migrate(stored: String?, legacyList: String?, legacyPattern: String?): List<String> {
+        if (stored != null) return stored.split("|").filter { it.isNotBlank() }
+        val raw = (legacyList ?: "DOUBLE_VOLUME_DOWN").split(",").map { it.trim() }
+        return buildList {
+            if ("DOUBLE_VOLUME_DOWN" in raw) add("D D")
+            if ("VOLUME_PATTERN" in raw) add(serialize(parse(legacyPattern ?: "UUDD")))
+        }
+    }
+
+    fun join(l: List<String>) = l.joinToString("|")
+
+    /** What to tell someone who is locked out. */
+    fun describe(steps: List<PatternStep>) =
+        if (steps == DOUBLE_DOWN) "double-press Volume Down" else "enter your recorded volume pattern"
+
     fun serialize(l: List<PatternStep>) = l.joinToString(" ") { if (it.isHold) "${it.key}~${it.holdMs}" else "${it.key}" }
 
     fun symbols(l: List<PatternStep>) = l.joinToString(" ") {

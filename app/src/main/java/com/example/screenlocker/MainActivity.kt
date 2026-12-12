@@ -1,6 +1,7 @@
 package com.example.screenlocker
 
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.graphics.Color
 
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: SharedPreferences
@@ -46,7 +48,8 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             },
             askNotifications = { requestNotificationPermission() },
-            toggleRecording = { toggleRecording() },
+            toggleRecording = { toggleRecording(it) },
+            accentChanged = { applyIcon() },
             toggleDimmer = {
                 val s = svc()
                 if (s == null) toast("Enable the accessibility service first")
@@ -70,7 +73,12 @@ class MainActivity : ComponentActivity() {
             checkUpdate = { checkUpdate(false) },
             installUpdate = { installUpdate() }
         )
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { MainScreen(store, ui, actions) } }
+        setContent {
+            val c = Color(Accent.from(store.accent.value).argb)
+            MaterialTheme(colorScheme = darkColorScheme(primary = c, onPrimary = Color.Black, secondary = c, tertiary = c)) {
+                MainScreen(store, ui, actions)
+            }
+        }
         checkUpdate(true)
     }
 
@@ -105,15 +113,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Switch the launcher icon to the one matching the accent (enable the new alias first so there is always one). */
+    private fun applyIcon() {
+        if (!store.iconFollows.value) return
+        val chosen = Accent.from(store.accent.value)
+        fun set(a: Accent, on: Boolean) = packageManager.setComponentEnabledSetting(
+            ComponentName(packageName, "$packageName.Icon${a.alias}"),
+            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP)
+        runCatching {
+            set(chosen, true)
+            Accent.values().filter { it != chosen }.forEach { set(it, false) }
+        }
+    }
+
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
     }
 
-    private fun toggleRecording() {
-        if (!ui.recording) { ui.recording = true; ui.recorded = "" }
+    private fun toggleRecording(i: Int) {
+        if (ui.recordingIndex != i) { ui.recordingIndex = i; ui.recorded = "" }
         else if (ui.recorded.isEmpty()) toast("Press at least one volume key")
-        else { store.pattern.value = ui.recorded; ui.recording = false }
+        else {
+            store.patterns = store.patterns.toMutableList().also { if (i in it.indices) it[i] = ui.recorded }
+            ui.recordingIndex = -1
+        }
     }
 
     private var keyDownAt = 0L
@@ -190,5 +215,5 @@ class MainActivity : ComponentActivity() {
         store.dimLevel.reload()
     }
 
-    override fun onResume() { super.onResume(); refresh(); if (guideStage > 0) advanceSideKeyGuide() }
+    override fun onResume() { super.onResume(); refresh(); svc()?.refreshPanels(); if (guideStage > 0) advanceSideKeyGuide() }
 }

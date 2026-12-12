@@ -5,10 +5,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:label="@string/app_name" android:theme="@style/AppTheme" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Holding a Quick Settings tile opens the app -->
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
@@ -46,6 +42,63 @@
         </service>
         <service android:name=".LockAssistantSessionService" android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- One launcher icon per accent colour; the app enables the one that matches (see Accent.kt) -->
+        <activity-alias android:name=".IconBlue" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="true" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_blue">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconPurple" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_purple">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconGreen" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_green">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconOrange" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_orange">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconPink" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_pink">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconRed" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_red">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconTeal" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_teal">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconYellow" android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_yellow">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".LockAssistActivity" android:exported="true" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="">
             <intent-filter>

@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.SystemClock
@@ -30,6 +31,7 @@ internal data class LockOptions(
     val blackout: Boolean,
     val endsAt: Long,
     val methods: Set<Unlock>,
+    val patterns: List<List<PatternStep>>,
     val pill: Boolean,
     val hintOnTap: Boolean,
     val emojiOnTap: Boolean,
@@ -48,6 +50,11 @@ internal class LockView(
     private val size = (60 * density).toInt()
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop * 2
     private val canReveal = Unlock.HOLD_BUTTON in o.methods
+    private var dissolving = false
+    private class Particle(val x: Float, val y: Float, val vx: Float, val vy: Float, val r: Float, val delay: Float, val color: Int)
+    private var particles = listOf<Particle>()
+    private var dissolveT = 0f
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val emojiSize = (44 * density).toInt()
 
     private val lockBtn = LockButton(ctx).apply { visibility = GONE }
@@ -57,11 +64,10 @@ internal class LockView(
         background = GradientDrawable().apply { setColor(0xDD000000.toInt()); cornerRadius = 32f }
         visibility = GONE
     }
-    private val pill = Chronometer(ctx).apply {
+    private val pill = PillView(ctx).apply {
         format = "🔒 Locked  %s"
-        setTextColor(Color.WHITE); textSize = 11f; alpha = 0.7f
+        setTextColor(Color.WHITE); textSize = 11f; alpha = 0.9f
         setPadding(28, 8, 28, 8)
-        background = GradientDrawable().apply { setColor(0x99000000.toInt()); cornerRadius = 40f }
         base = SystemClock.elapsedRealtime()
     }
     private val blocked = TextView(ctx).apply {
@@ -158,13 +164,58 @@ internal class LockView(
     }
 
     override fun onDraw(c: Canvas) {
-        if (o.blackout || swipeCover) bars.forEach { c.drawRect(it, black) }
+        if (!dissolving && (o.blackout || swipeCover)) bars.forEach { c.drawRect(it, black) }
+    }
+
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        if (!dissolving) return
+        for (p in particles) {
+            val t = ((dissolveT - p.delay) / (1f - p.delay)).coerceIn(0f, 1f)
+            if (t <= 0f) continue
+            dot.color = p.color; dot.alpha = ((1f - t) * 255).toInt()
+            c.drawCircle(p.x + p.vx * t, p.y + p.vy * t, p.r * (1f - 0.5f * t), dot)
+        }
+    }
+
+    /**
+     * Unlock animation: everything vanishes at once except the pill, which fills green, then breaks into
+     * particles that drift up and fade. [onDone] runs when it has finished (the window can then be removed).
+     */
+    fun evaporate(onDone: () -> Unit) {
+        dissolving = true
+        hint.visibility = GONE; lockBtn.visibility = GONE; blocked.visibility = GONE
+        invalidate()
+        if (!o.pill || pill.width == 0) { onDone(); return }
+        pill.setProgress(1f, false)
+        val rnd = java.util.Random()
+        val x0 = pill.left.toFloat(); val y0 = pill.top.toFloat()
+        particles = List(46) {
+            Particle(
+                x = x0 + rnd.nextFloat() * pill.width, y = y0 + rnd.nextFloat() * pill.height,
+                vx = (rnd.nextFloat() - 0.5f) * 36 * density, vy = -(24 + rnd.nextFloat() * 70) * density,
+                r = (1.5f + rnd.nextFloat() * 2.2f) * density, delay = rnd.nextFloat() * 0.35f,
+                color = if (rnd.nextBoolean()) 0xFF81C995.toInt() else 0xFFFFFFFF.toInt()
+            )
+        }
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 750
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                dissolveT = t
+                pill.alpha = 0.9f * (1f - (t / 0.55f).coerceAtMost(1f))
+                pill.translationY = -6 * density * t
+                pill.scaleX = 1f + 0.08f * t; pill.scaleY = 1f + 0.08f * t
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(a: Animator) { onDone() } })
+            start()
+        }
     }
 
     private fun instructions(): String {
         val parts = mutableListOf<String>()
-        if (Unlock.DOUBLE_VOLUME_DOWN in o.methods) parts += "double-press Volume Down"
-        if (Unlock.VOLUME_PATTERN in o.methods) parts += "enter your volume key pattern"
+        o.patterns.map { Patterns.describe(it) }.distinct().forEach { parts += it }
         if (Unlock.SIDE_HOLD in o.methods) parts += "hold the side key"
         if (Unlock.HOLD_BUTTON in o.methods) parts += "double-tap the screen, then hold the lock button"
         val end = if (o.endsAt > 0) "\nAuto-unlocks at " +
@@ -201,8 +252,9 @@ internal class LockView(
         showHint(instructions(), 4000)
     }
 
-    /** Fill the lock button with how far through an unlock pattern the user is (only if the button is showing). */
-    fun setPatternProgress(f: Float) {
+    /** Fill the lock pill (and the lock button, if showing) green with how far through an unlock pattern the user is. */
+    fun setPatternProgress(f: Float, animate: Boolean = true) {
+        if (o.pill) pill.setProgress(f, animate)
         if (lockBtn.visibility == VISIBLE && holdAnim == null) lockBtn.progress = f
     }
 
@@ -298,5 +350,32 @@ internal class LockView(
             screenTap.onTouchEvent(ev)
         }
         return true
+    }
+}
+
+/** The "🔒 Locked 00:47" timer pill. Fills green from the left as [setProgress] goes 0..1. */
+private class PillView(ctx: Context) : Chronometer(ctx) {
+    private val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
+    private val green = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE62E9E4F.toInt() }
+    private var shown = 0f
+    private var anim: ValueAnimator? = null
+
+    fun setProgress(f: Float, animate: Boolean) {
+        anim?.cancel()
+        val t = f.coerceIn(0f, 1f)
+        if (!animate) { shown = t; invalidate(); return }
+        anim = ValueAnimator.ofFloat(shown, t).apply {
+            duration = 180
+            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
+        val shape = RectF(0f, 0f, w, h)
+        c.drawRoundRect(shape, r, r, back)
+        if (shown > 0f) { c.save(); c.clipRect(0f, 0f, w * shown, h); c.drawRoundRect(shape, r, r, green); c.restore() }
+        super.onDraw(c)
     }
 }

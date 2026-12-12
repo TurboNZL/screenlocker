@@ -51,7 +51,7 @@ class ScreenLockerService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        stopRepeat(); unlock(); removePending(); dimmer.close(); volume.hide(); clicker.close(); Panels.cancelAll(this); instance = null
+        stopRepeat(); unlock(); removeDying(); removePending(); dimmer.close(); volume.hide(); clicker.close(); Panels.cancelAll(this); instance = null
         return super.onUnbind(intent)
     }
 
@@ -84,21 +84,13 @@ class ScreenLockerService : AccessibilityService() {
 
     private fun unlockWithPattern() { volume.restore(seqVolume); unlock() }
 
-    /** Pill and lock button show unlock progress while a pattern is under way, otherwise the volume level. */
+    /** The lock pill (and the lock button, if showing) fill green with how far through an unlock pattern the user is. */
     private fun refreshPill(now: Long, animate: Boolean) {
         val best = matchers.filter { it.active }.maxByOrNull { it.progress(now) }
-        if (best == null) {
-            overlay?.setPatternProgress(0f)
-            if (getSharedPreferences("p", MODE_PRIVATE).getBoolean("vol_on", true) && volumeTouched) volume.showLevel()
-            return
-        }
-        val f = best.progress(now)
-        volume.showProgress(f, "${best.done}/${best.steps.size}", animate)
-        overlay?.setPatternProgress(f)
+        if (best == null) { overlay?.setPatternProgress(0f); return }
+        overlay?.setPatternProgress(best.progress(now), animate)
         handler.removeCallbacks(expire); handler.postDelayed(expire, 1100)
     }
-
-    private var volumeTouched = false
 
     private val expire = Runnable {
         val now = SystemClock.uptimeMillis()
@@ -121,9 +113,9 @@ class ScreenLockerService : AccessibilityService() {
     /** Step once now, then keep stepping every 90 ms after a short delay, until the key is released. */
     private fun startRepeat(up: Boolean) {
         stopRepeat()
-        volume.step(up); volumeTouched = true
+        volume.step(up); volume.showLevel()
         val r = object : Runnable {
-            override fun run() { volume.step(up); refreshPill(SystemClock.uptimeMillis(), true); handler.postDelayed(this, 90) }
+            override fun run() { volume.step(up); volume.showLevel(); handler.postDelayed(this, 90) }
         }
         repeater = r
         handler.postDelayed(r, 400)
@@ -204,22 +196,21 @@ class ScreenLockerService : AccessibilityService() {
 
     fun lock(durationMs: Long, blackoutBars: Boolean, dnd: Boolean) {
         if (overlay != null) return
-        stopRepeat(); removePending(); clicker.close()
+        stopRepeat(); removeDying(); removePending(); clicker.close()
         val p = getSharedPreferences("p", MODE_PRIVATE)
         val methods = Unlock.parseList(p.getString("unlock_list", Unlock.DEFAULT_LIST))
-            .ifEmpty { listOf(Unlock.DOUBLE_VOLUME_DOWN) }.toSet()
-        matchers = buildList {
-            if (Unlock.DOUBLE_VOLUME_DOWN in methods) add(SequenceMatcher(Patterns.DOUBLE_DOWN))
-            if (Unlock.VOLUME_PATTERN in methods) Patterns.parse(p.getString("pattern", "UUDD")).let { if (it.isNotEmpty()) add(SequenceMatcher(it)) }
-        }
-        seqVolume = null; volumeTouched = false; lastKeyAt = 0L
+            .toSet()
+        var patterns = Patterns.load(p).map { Patterns.parse(it) }.filter { it.isNotEmpty() }
+        if (patterns.isEmpty() && methods.isEmpty()) patterns = listOf(Patterns.DOUBLE_DOWN) // never lock someone in
+        matchers = patterns.map { SequenceMatcher(it) }
+        seqVolume = null; lastKeyAt = 0L
         val holdMs = p.getInt("hold_ms", 2000).coerceIn(300, 10000).toLong()
         val indicator = p.getBoolean("ind_notif", false)
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val endsAt = if (durationMs > 0) System.currentTimeMillis() + durationMs else 0L
         val view = LockView(this, LockOptions(
-            blackout = blackoutBars, endsAt = endsAt, methods = methods,
+            blackout = blackoutBars, endsAt = endsAt, methods = methods, patterns = patterns,
             pill = p.getBoolean("ind_pill", true), hintOnTap = p.getBoolean("hint_tap", true),
             emojiOnTap = p.getBoolean("tap_emoji", false), blockSwipes = p.getBoolean("block_nav", true), holdMs = holdMs
         )) { unlock() }
@@ -268,14 +259,31 @@ class ScreenLockerService : AccessibilityService() {
             .build())
     }
 
+    private var dying: LockView? = null
+
+    private fun removeDying() {
+        dying?.let { runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) } }
+        dying = null
+    }
+
     fun unlock() {
         handler.removeCallbacks(unlockNow); handler.removeCallbacks(ticker); handler.removeCallbacks(expire)
         stopRepeat(); volume.hide()
-        overlay?.let {
-            it.cleanup()
-            runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
-        }
+        val v = overlay
         overlay = null
+        if (v != null) {
+            v.cleanup()
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            removeDying()
+            // Touches go straight through from now on; the pill plays its evaporate animation, then the window goes.
+            runCatching {
+                val lp = v.layoutParams as WindowManager.LayoutParams
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                wm.updateViewLayout(v, lp)
+            }
+            dying = v
+            v.evaporate { if (dying === v) removeDying() }
+        }
         val nm = getSystemService(NotificationManager::class.java)
         nm.cancel(NOTIF_ID)
         if (nm.isNotificationPolicyAccessGranted) {

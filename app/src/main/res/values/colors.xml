@@ -1,0 +1,10 @@
+<resources>
+    <color name="icbg_blue">#FF7CC4FF</color>
+    <color name="icbg_purple">#FFD0BCFF</color>
+    <color name="icbg_green">#FF81C995</color>
+    <color name="icbg_orange">#FFFFB74D</color>
+    <color name="icbg_pink">#FFF48FB1</color>
+    <color name="icbg_red">#FFEF7B7B</color>
+    <color name="icbg_teal">#FF4DD0E1</color>
+    <color name="icbg_yellow">#FFFFF176</color>
+</resources>

@@ -50,9 +50,15 @@ class SettingsStore(private val prefs: SharedPreferences) {
     val enabled = LockEntry.values().associateWith { BoolPref(prefs, it.enabledKey, it.defaultOn) }
     val extra = LockEntry.values().associateWith { BoolPref(prefs, it.extraKey, false) }
 
-    // Unlock methods
-    val pattern = StrPref(prefs, "pattern", "UUDD")
+    // Unlock methods: any number of recorded volume patterns, plus the other methods
     val holdMs = IntPref(prefs, "hold_ms", 2000)
+    private val patternsState = mutableStateOf(Patterns.load(prefs).also {
+        // Pin the migrated list so later edits to the older settings can't lose it.
+        if (!prefs.contains("patterns")) prefs.edit().putString("patterns", Patterns.join(it)).apply()
+    })
+    var patterns: List<String>
+        get() = patternsState.value
+        set(v) { patternsState.value = v; prefs.edit().putString("patterns", Patterns.join(v)).apply() }
     private val methodsState = mutableStateOf(Unlock.parseList(prefs.getString("unlock_list", Unlock.DEFAULT_LIST)))
     var methods: List<Unlock>
         get() = methodsState.value
@@ -63,6 +69,11 @@ class SettingsStore(private val prefs: SharedPreferences) {
     val dimStrength = IntPref(prefs, "dim_strength", 60)
     val dimLevel = IntPref(prefs, "dim_level", 40)
     val dimStatus = BoolPref(prefs, "dim_status", true)
+    val dimPanel = BoolPref(prefs, "dim_panel", false) // keep the dimmer notification while the dimmer is off
+
+    // Look
+    val accent = StrPref(prefs, "accent", Accent.BLUE.name)
+    val iconFollows = BoolPref(prefs, "icon_follows", true)
 
     // Auto clicker
     val acInterval = IntPref(prefs, "ac_interval", 500)
@@ -76,7 +87,9 @@ class UiState {
     var dimOn by mutableStateOf(false)
     var clickerOn by mutableStateOf(false)
     var pending by mutableStateOf(false)
-    var recording by mutableStateOf(false)
+    /** Which recorded pattern is being recorded, or -1. */
+    var recordingIndex by mutableIntStateOf(-1)
+    val recording get() = recordingIndex >= 0
     var recorded by mutableStateOf("")
     var update by mutableStateOf<UpdateInfo?>(null)
     var updateStatus by mutableStateOf("")
@@ -89,7 +102,8 @@ class Actions(
     val removeFloating: () -> Unit = {},
     val askDnd: () -> Unit = {},
     val askNotifications: () -> Unit = {},
-    val toggleRecording: () -> Unit = {},
+    val toggleRecording: (Int) -> Unit = {},
+    val accentChanged: () -> Unit = {},
     val toggleDimmer: () -> Unit = {},
     val panelsChanged: () -> Unit = {},
     val sideKeyToggled: (Boolean) -> Unit = {},

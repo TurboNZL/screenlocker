@@ -40,12 +40,15 @@ class MainScreenTest {
     @Test fun defaultsMatchSpec() {
         show()
         assertEquals(LockDuration.UNTIL, store.lockMode.value)
-        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN), store.methods)           // the only method by default
+        assertEquals(listOf("D D"), store.patterns)                              // double press volume down, as a pattern
+        assertTrue(store.methods.isEmpty())
         assertTrue(store.blockNav.value && store.pill.value && store.volOn.value && store.hintTap.value && store.dnd.value)
         assertTrue(!store.indNotif.value && !store.emojiTap.value && !store.blackout.value)
         assertTrue(store.enabled.getValue(LockEntry.TILE).value)                 // tile on; side key and panel off
         assertTrue(!store.enabled.getValue(LockEntry.SIDE).value)
         LockEntry.values().forEach { assertTrue(!store.extra.getValue(it).value) } // extra step off everywhere
+        assertTrue(!store.dimPanel.value)                                        // dimmer notification goes away when it's off
+        assertEquals(Accent.BLUE.name, store.accent.value)
     }
 
     @Test fun enableServiceButtonHidesOnceServiceDetected() {
@@ -64,21 +67,45 @@ class MainScreenTest {
         assertTrue(locked)
     }
 
-    @Test fun methodsCanBeAddedAndRemoved() {
-        show()
+    @Test fun methodsAndMultiplePatternsCanBeAddedAndRemoved() {
+        var recording = -1
+        show(Actions(toggleRecording = { recording = it }))
         rule.onNodeWithTag("remove_0").assertIsNotEnabled() // can't remove the last one
         rule.onNodeWithTag("add_method").performClick()
+        rule.onNodeWithTag("add_pattern").performClick()
+        assertEquals(2, store.patterns.size)
+        assertEquals(1, recording) // recording starts straight away on the new one
+        rule.onNodeWithTag("add_method").performClick()
         rule.onNodeWithText(Unlock.HOLD_BUTTON.label).performClick()
-        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN, Unlock.HOLD_BUTTON), store.methods)
-        rule.onNodeWithTag("remove_0").performClick()
         assertEquals(listOf(Unlock.HOLD_BUTTON), store.methods)
+        rule.onNodeWithTag("remove_0").performClick()
+        assertEquals(1, store.patterns.size)
+        rule.onNodeWithTag("remove_1").performClick()
+        assertTrue(store.methods.isEmpty())
+        rule.onNodeWithTag("remove_0").assertIsNotEnabled()
     }
 
     @Test fun onScreenButtonHasAHoldTimeSlider() {
         store.methods = listOf(Unlock.HOLD_BUTTON)
         show()
-        rule.onNodeWithTag("method_0").performClick()
+        rule.onNodeWithTag("method_1").performClick() // after the one recorded pattern
         rule.onNodeWithTag("hold_slider").assertExists()
+    }
+
+    @Test fun accentPickerStoresAndNotifies() {
+        var changed = 0
+        show(Actions(accentChanged = { changed++ }))
+        rule.onNodeWithTag("tab_3").performClick()
+        rule.onNodeWithTag("accent_GREEN").performClick()
+        assertEquals(Accent.GREEN.name, store.accent.value)
+        assertEquals(1, changed)
+    }
+
+    @Test fun dimmerNotificationPersistenceIsAnOption() {
+        show()
+        rule.onNodeWithTag("tab_1").performClick()
+        rule.onNodeWithTag("sw_dim_panel").performClick()
+        assertTrue(store.dimPanel.value)
     }
 
     @Test fun updateButtonAppearsWhenNewerVersionFound() {
@@ -92,8 +119,7 @@ class MainScreenTest {
     }
 
     @Test fun recordingShowsSavePatternButton() {
-        store.methods = listOf(Unlock.VOLUME_PATTERN)
-        ui.recording = true; ui.recorded = "D D~300"
+        ui.recordingIndex = 0; ui.recorded = "D D~300"
         show()
         rule.onNodeWithTag("method_0").performClick()
         rule.onNodeWithText("Save pattern").assertExists()
