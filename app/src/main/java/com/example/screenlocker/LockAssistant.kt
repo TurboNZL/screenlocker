@@ -12,7 +12,7 @@ import android.service.voice.VoiceInteractionSessionService
 
 /**
  * Registers Screen Locker as a "digital assistant" so the side key's hold action (Samsung: Press and hold → Digital assistant)
- * can launch it. Invoking the assistant just starts a lock, from the shortcut entry point.
+ * can launch it. Invoking the assistant starts a lock (Side key entry point) or, while locked, unlocks (Hold the side key method).
  */
 class LockAssistantService : VoiceInteractionService()
 
@@ -23,7 +23,7 @@ class LockAssistantSessionService : VoiceInteractionSessionService() {
 class LockAssistantSession(ctx: Context) : VoiceInteractionSession(ctx) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        ScreenLockerService.instance?.lockFrom(LockEntry.SHORTCUT)
+        ScreenLockerService.instance?.onAssist()
         hide()
     }
 }
@@ -32,7 +32,7 @@ class LockAssistantSession(ctx: Context) : VoiceInteractionSession(ctx) {
 class LockAssistActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        ScreenLockerService.instance?.lockFrom(LockEntry.SHORTCUT)
+        ScreenLockerService.instance?.onAssist()
         finish()
         overridePendingTransition(0, 0)
     }

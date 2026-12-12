@@ -1,5 +1,8 @@
 package com.example.screenlocker
 
+import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,9 +37,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,86 +90,149 @@ fun MainScreen(store: SettingsStore, ui: UiState, a: Actions) {
 private fun Note(t: String) = Text(t, color = Color(0xFFBBBBBB))
 
 @Composable
+private fun ModeRow(label: String, mode: String, tag: String, store: SettingsStore) {
+    Row(
+        Modifier.fillMaxWidth().selectable(store.lockMode.value == mode, role = Role.RadioButton) { store.lockMode.value = mode },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = store.lockMode.value == mode, onClick = null, modifier = Modifier.testTag(tag))
+        Text(label, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
+    }
+}
+
+@Composable
+private fun SideKeySetup(ui: UiState, a: Actions) {
+    Note(if (ui.assistantSet) "✓ Screen Locker is set as your digital assistant." else "✗ Screen Locker isn't your digital assistant yet.")
+    if (!ui.assistantSet) {
+        OutlinedButton(onClick = a.openAssistantSettings, modifier = Modifier.testTag("open_assistant")) {
+            Text("1. Choose Screen Locker as the Digital assistant app")
+        }
+    }
+    OutlinedButton(onClick = a.openSideKeySettings, modifier = Modifier.testTag("open_sidekey")) {
+        Text(if (ui.assistantSet) "Side key → Press and hold → Digital assistant" else "2. Side key → Press and hold → Digital assistant")
+    }
+    Note("Screen Locker isn't a real assistant; it only borrows that slot.")
+}
+
+@Composable
+private fun MethodSettings(m: Unlock, store: SettingsStore, ui: UiState, a: Actions) {
+    when (m) {
+        Unlock.DOUBLE_VOLUME_DOWN -> Note("Press Volume Down twice. Your volume stays where it was.")
+        Unlock.VOLUME_PATTERN -> {
+            Note("Tap or hold the volume keys. A press held for a quarter second or more is recorded as a hold. " +
+                "The pill (and the on-screen button, if showing) fills green with each step.")
+            Text("Pattern: " + Patterns.symbols(Patterns.parse(store.pattern.value)), Modifier.testTag("pattern"))
+            if (ui.recording) Text("Press your volume keys now: " + Patterns.symbols(Patterns.parse(ui.recorded)), Modifier.testTag("recording"))
+            OutlinedButton(onClick = a.toggleRecording, modifier = Modifier.testTag("record")) {
+                Text(if (ui.recording) "Save pattern" else "Record my volume pattern (up to 10 steps)")
+            }
+        }
+        Unlock.SIDE_HOLD -> {
+            Note("Hold the side key while locked. This only works once Screen Locker is your digital assistant.")
+            SideKeySetup(ui, a)
+        }
+        Unlock.HOLD_BUTTON -> {
+            Note("Double-tap the screen to show the lock button, then hold it until it fills.")
+            Text("Hold time: ${store.holdMs.value / 1000f} s", Modifier.testTag("hold_text"))
+            Slider(value = store.holdMs.value.toFloat(), valueRange = 300f..5000f, modifier = Modifier.testTag("hold_slider"),
+                onValueChange = { store.holdMs.value = (it / 100).roundToInt() * 100 })
+        }
+        Unlock.NONE -> {}
+    }
+}
+
+@Composable
 private fun LockTab(store: SettingsStore, ui: UiState, a: Actions) {
+    val ctx = LocalContext.current
+    var open by rememberSaveable { mutableIntStateOf(-1) }
+    var addMenu by remember { mutableStateOf(false) }
+
     Header("Touch lock", first = true)
-    listOf("15 minutes" to 15, "30 minutes" to 30, "60 minutes" to 60, "Until I unlock it" to 0).forEach { (label, min) ->
-        Row(
-            Modifier.fillMaxWidth().selectable(store.minutes.value == min, role = Role.RadioButton) { store.minutes.value = min },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(selected = store.minutes.value == min, onClick = null, modifier = Modifier.testTag("dur_$min"))
-            Text(label, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
-        }
+    ModeRow("Until I unlock it", LockDuration.UNTIL, "mode_until", store)
+    ModeRow("At a set time", LockDuration.AT, "mode_at", store)
+    if (store.lockMode.value == LockDuration.AT) {
+        OutlinedButton(modifier = Modifier.testTag("at_time"), onClick = {
+            TimePickerDialog(ctx, { _, h, min -> store.atHour.value = h; store.atMinute.value = min },
+                store.atHour.value, store.atMinute.value, DateFormat.is24HourFormat(ctx)).show()
+        }) { Text("Unlock at %02d:%02d".format(store.atHour.value, store.atMinute.value)) }
     }
-    SwitchRow("Lock indicator: status bar icon and a small timer pill", store.indicator.value, "sw_indicator") {
-        store.indicator.value = it; if (it) a.askNotifications()
-    }
-    SwitchRow("Black out status bar and nav buttons", store.blackout.value, "sw_blackout") { store.blackout.value = it }
-    SwitchRow("Block the swipe-up that reveals the navigation bar (covers it if it appears)", store.blockNav.value, "sw_block_nav") { store.blockNav.value = it }
-    SwitchRow("Do Not Disturb while locked (hides notification popups; media keeps playing)", store.dnd.value, "sw_dnd") {
-        store.dnd.value = it; if (it && !ui.dndGranted) a.askDnd()
-    }
-
-    Header("Ways to start a lock")
-    Note("Each entry point can add an extra step: a small movable button you tap to start the lock. Off = it locks instantly.")
-    LockEntry.values().forEach { e ->
-        SwitchRow("${e.label}: extra step", store.extra.getValue(e).value, "sw_extra_${e.name.lowercase()}") { store.extra.getValue(e).value = it }
-    }
-    SwitchRow("Status panel button: keep a notification with a Lock button", store.lockPanel.value, "sw_lock_panel") {
-        store.lockPanel.value = it; a.panelsChanged()
-    }
-    Note("Side key (Samsung): Settings → Apps → Choose default apps → Digital assistant app → Screen Locker, then Settings → Advanced features → " +
-        "Side key → Press and hold → Digital assistant. Holding the side key then locks. (Screen Locker isn't a real assistant; it only borrows that slot.)")
-
-    Header("Volume while locked")
-    Note("While the screen is locked the volume keys still change the volume (media, or call volume during a call), with a small pill instead of the " +
-        "system popup. Hold a key to keep going. Unlocked, the system handles the keys as usual. Unlock patterns that use the volume keys still work.")
-    SwitchRow("Volume keys change the volume while locked", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
-    SwitchRow("Status panel button: keep a notification with Volume Down / Up", store.volPanel.value, "sw_vol_panel") {
-        store.volPanel.value = it; a.panelsChanged()
-    }
-    OutlinedButton(onClick = a.showVolumePanel, modifier = Modifier.testTag("vol_show")) { Text("Preview the volume pill") }
-
-    Header("Unlock methods")
-    Note("Use as many as you like. Any one of them unlocks.")
-    store.methods.forEachIndexed { i, m ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MethodPicker(m, i, Modifier.weight(1f)) { picked -> store.methods = store.methods.toMutableList().also { it[i] = picked }.distinct() }
-            TextButton(enabled = store.methods.size > 1, onClick = {
-                store.methods = store.methods.toMutableList().also { it.removeAt(i) }
-            }, modifier = Modifier.testTag("remove_$i")) { Text("Remove") }
-        }
-    }
-    val unused = Unlock.choices.filter { it !in store.methods }
-    Button(enabled = unused.isNotEmpty(), onClick = { store.methods = store.methods + unused.first() },
-        modifier = Modifier.testTag("add_method")) { Text("Add unlock method") }
-    NumField("Hold time for the hold methods (ms)", store.holdMs.value, "hold_ms") { store.holdMs.value = it }
-    Text("Volume key pattern: " + store.pattern.value.map { if (it == 'U') '▲' else '▼' }.joinToString(" "),
-        Modifier.testTag("pattern"))
-    if (ui.recording) {
-        Text("Press your volume keys now: " + ui.recorded.map { if (it == 'U') '▲' else '▼' }.joinToString(" "))
-    }
-    OutlinedButton(onClick = a.toggleRecording, modifier = Modifier.testTag("record")) {
-        Text(if (ui.recording) "Save pattern" else "Record my volume pattern (1 to 10 presses)")
-    }
+    ModeRow("In this amount of time", LockDuration.IN, "mode_in", store)
+    if (store.lockMode.value == LockDuration.IN) NumField("Minutes", store.inMinutes.value, "in_minutes") { store.inMinutes.value = it }
 
     Spacer(Modifier.height(12.dp))
-    Button(onClick = a.lock, modifier = Modifier.fillMaxWidth().testTag("lock")) { Text("LOCK SCREEN", fontSize = 20.sp) }
+    Button(onClick = a.lock, modifier = Modifier.fillMaxWidth().testTag("lock")) { Text("LOCK NOW", fontSize = 20.sp) }
     if (ui.pending) OutlinedButton(onClick = a.removeFloating) { Text("Remove floating button") }
+
+    // Default-on first, then default-off, each alphabetical.
+    Header("Configuration")
+    SwitchRow("Block swipes for nav bar and notification panel in fullscreen", store.blockNav.value, "sw_block_nav") { store.blockNav.value = it }
+    SwitchRow("Lock indicator on screen pill", store.pill.value, "sw_pill") { store.pill.value = it }
+    SwitchRow("Replace system volume slider with non-interactable on-screen slider", store.volOn.value, "sw_vol_on") { store.volOn.value = it }
+    SwitchRow("Tapping while screen is locked shows a hint for the unlock pattern", store.hintTap.value, "sw_hint") { store.hintTap.value = it }
+    SwitchRow("Temporarily enable Do Not Disturb", store.dnd.value, "sw_dnd") { store.dnd.value = it; if (it && !ui.dndGranted) a.askDnd() }
+    if (store.dnd.value && !ui.dndGranted) {
+        TextButton(onClick = a.askDnd, modifier = Modifier.testTag("grant_dnd")) { Text("Allow Do Not Disturb access") }
+    }
+    SwitchRow("Lock indicator notification", store.indNotif.value, "sw_indicator") { store.indNotif.value = it; if (it) a.askNotifications() }
+    SwitchRow("Tapping while screen is locked shows a small blocked emoji at interaction point", store.emojiTap.value, "sw_emoji") { store.emojiTap.value = it }
+    SwitchRow("Temporarily black out status and nav bars", store.blackout.value, "sw_blackout") { store.blackout.value = it }
+
+    Header("Lock mode entry points")
+    LockEntry.values().forEach { e ->
+        val on = store.enabled.getValue(e)
+        SwitchRow(e.label, on.value, "sw_entry_${e.key}") {
+            on.value = it
+            if (e == LockEntry.SIDE) a.sideKeyToggled(it)
+            if (e == LockEntry.PANEL) a.panelsChanged()
+        }
+        if (on.value) {
+            SwitchRow("Require extra step to lock", store.extra.getValue(e).value, "sw_extra_${e.key}", indent = true) { store.extra.getValue(e).value = it }
+            if (e == LockEntry.SIDE) Column(Modifier.padding(start = 16.dp)) { SideKeySetup(ui, a) }
+        }
+    }
+    Note("The extra step is a small movable button you tap to start the lock. Off = it locks instantly.")
+
+    Header("Unlock methods")
+    store.methods.forEachIndexed { i, m ->
+        Row(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }.testTag("method_$i"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text((if (open == i) "▾ " else "▸ ") + m.label, Modifier.weight(1f).padding(vertical = 12.dp))
+            TextButton(enabled = store.methods.size > 1, onClick = {
+                store.methods = store.methods.toMutableList().also { it.removeAt(i) }; open = -1
+            }, modifier = Modifier.testTag("remove_$i")) { Text("Remove") }
+        }
+        if (open == i) Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) { MethodSettings(m, store, ui, a) }
+    }
+    val unused = Unlock.choices.filter { it !in store.methods }
+    Box {
+        Button(enabled = unused.isNotEmpty(), onClick = { addMenu = true }, modifier = Modifier.testTag("add_method")) { Text("Add unlock method") }
+        DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+            unused.forEach {
+                DropdownMenuItem(text = { Text(it.label) }, onClick = {
+                    addMenu = false; store.methods = store.methods + it; open = store.methods.size - 1
+                })
+            }
+        }
+    }
 }
 
 @Composable
 private fun DimmerTab(store: SettingsStore, ui: UiState, a: Actions) {
     Header("Screen dimmer", first = true)
-    Note("Dims everything below your minimum brightness, including the status bar and notification panel. Touches pass straight through. " +
-        "Android doesn't let apps add to the system brightness slider, so the notification has Less / More / Off buttons.")
-    Text("Dim level: ${store.dimLevel.value}%", Modifier.testTag("dim_text"))
-    Slider(value = store.dimLevel.value.toFloat(), valueRange = 0f..90f, modifier = Modifier.testTag("dim_slider"),
-        onValueChange = { store.dimLevel.value = it.toInt(); a.dimLevelChanged(it.toInt()) })
-    SwitchRow("Include the status bar", store.dimStatus.value, "sw_dim_status") { store.dimStatus.value = it; a.dimStatusChanged() }
-    SwitchRow("Status panel button: keep the dimmer notification even when it's off", store.dimPanel.value, "sw_dim_panel") {
-        store.dimPanel.value = it; a.panelsChanged()
+    Note("A dark layer over everything, including the status bar and notification panel. Touches pass straight through.")
+    SwitchRow("Dark overlay remapping: the lower the system brightness slider, the darker the overlay, so the slider goes below its minimum",
+        store.dimRemap.value, "sw_dim_remap") { store.dimRemap.value = it; a.dimLevelChanged(0) }
+    if (store.dimRemap.value) {
+        Text("Extra darkness at the lowest brightness: ${store.dimStrength.value}%", Modifier.testTag("dim_text"))
+        Slider(value = store.dimStrength.value.toFloat(), valueRange = 0f..90f, modifier = Modifier.testTag("dim_strength"),
+            onValueChange = { store.dimStrength.value = it.toInt(); a.dimLevelChanged(it.toInt()) })
+        Note("Full brightness adds nothing. Just use the normal brightness slider; turn the dimmer on with the tile or the button below.")
+    } else {
+        Text("Fixed dim level: ${store.dimLevel.value}%", Modifier.testTag("dim_text"))
+        Slider(value = store.dimLevel.value.toFloat(), valueRange = 0f..90f, modifier = Modifier.testTag("dim_slider"),
+            onValueChange = { store.dimLevel.value = it.toInt(); a.dimLevelChanged(it.toInt()) })
     }
+    SwitchRow("Include the status bar", store.dimStatus.value, "sw_dim_status") { store.dimStatus.value = it; a.dimStatusChanged() }
     Button(onClick = a.toggleDimmer, modifier = Modifier.testTag("dim_toggle")) {
         Text(if (ui.dimOn) "Turn dimmer off" else "Turn dimmer on")
     }
@@ -203,24 +271,11 @@ private fun Header(t: String, first: Boolean = false) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+private fun SwitchRow(label: String, checked: Boolean, tag: String, indent: Boolean = false, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = if (indent) 24.dp else 0.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
-    }
-}
-
-@Composable
-private fun MethodPicker(current: Unlock, index: Int, modifier: Modifier, onPick: (Unlock) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().testTag("method_$index")) { Text(current.label) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Unlock.choices.forEach {
-                DropdownMenuItem(text = { Text(it.label) }, onClick = { open = false; onPick(it) })
-            }
-        }
     }
 }
 

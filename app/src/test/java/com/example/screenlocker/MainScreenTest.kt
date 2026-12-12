@@ -39,14 +39,13 @@ class MainScreenTest {
 
     @Test fun defaultsMatchSpec() {
         show()
-        assertEquals(0, store.minutes.value)                       // until I unlock it
-        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN, Unlock.HOLD_BUTTON), store.methods)
-        assertTrue(store.extra.getValue(LockEntry.APP).value)      // extra step: on for app, tile, panel...
-        assertTrue(store.extra.getValue(LockEntry.TILE).value)
-        assertTrue(store.extra.getValue(LockEntry.PANEL).value)
-        assertTrue(!store.extra.getValue(LockEntry.SHORTCUT).value) // ...but the shortcut locks instantly
-        assertTrue(store.volOn.value)                               // locked volume pill on by default
-        assertTrue(!store.blackout.value)
+        assertEquals(LockDuration.UNTIL, store.lockMode.value)
+        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN), store.methods)           // the only method by default
+        assertTrue(store.blockNav.value && store.pill.value && store.volOn.value && store.hintTap.value && store.dnd.value)
+        assertTrue(!store.indNotif.value && !store.emojiTap.value && !store.blackout.value)
+        assertTrue(store.enabled.getValue(LockEntry.TILE).value)                 // tile on; side key and panel off
+        assertTrue(!store.enabled.getValue(LockEntry.SIDE).value)
+        LockEntry.values().forEach { assertTrue(!store.extra.getValue(it).value) } // extra step off everywhere
     }
 
     @Test fun enableServiceButtonHidesOnceServiceDetected() {
@@ -67,12 +66,19 @@ class MainScreenTest {
 
     @Test fun methodsCanBeAddedAndRemoved() {
         show()
-        rule.onNodeWithTag("add_method").performClick()
-        assertEquals(3, store.methods.size)
-        rule.onNodeWithTag("remove_2").performClick()
-        rule.onNodeWithTag("remove_1").performClick()
-        assertEquals(1, store.methods.size)
         rule.onNodeWithTag("remove_0").assertIsNotEnabled() // can't remove the last one
+        rule.onNodeWithTag("add_method").performClick()
+        rule.onNodeWithText(Unlock.HOLD_BUTTON.label).performClick()
+        assertEquals(listOf(Unlock.DOUBLE_VOLUME_DOWN, Unlock.HOLD_BUTTON), store.methods)
+        rule.onNodeWithTag("remove_0").performClick()
+        assertEquals(listOf(Unlock.HOLD_BUTTON), store.methods)
+    }
+
+    @Test fun onScreenButtonHasAHoldTimeSlider() {
+        store.methods = listOf(Unlock.HOLD_BUTTON)
+        show()
+        rule.onNodeWithTag("method_0").performClick()
+        rule.onNodeWithTag("hold_slider").assertExists()
     }
 
     @Test fun updateButtonAppearsWhenNewerVersionFound() {
@@ -86,53 +92,74 @@ class MainScreenTest {
     }
 
     @Test fun recordingShowsSavePatternButton() {
-        ui.recording = true; ui.recorded = "DD"
+        store.methods = listOf(Unlock.VOLUME_PATTERN)
+        ui.recording = true; ui.recorded = "D D~300"
         show()
+        rule.onNodeWithTag("method_0").performClick()
         rule.onNodeWithText("Save pattern").assertExists()
     }
 
     @Test fun overlaysLiveOnTheirOwnTabs() {
         show()
         rule.onNodeWithTag("lock").assertExists()
-        rule.onNodeWithTag("sw_vol_on").assertExists() // volume belongs to the lock page
-        rule.onNodeWithTag("dim_slider").assertDoesNotExist()
+        rule.onNodeWithTag("dim_toggle").assertDoesNotExist()
         rule.onNodeWithTag("tab_1").performClick()
-        rule.onNodeWithTag("dim_slider").assertExists()
+        rule.onNodeWithTag("dim_toggle").assertExists()
         rule.onNodeWithTag("lock").assertDoesNotExist()
         rule.onNodeWithTag("tab_2").performClick()
         rule.onNodeWithTag("clicker_toggle").assertExists()
     }
 
-    @Test fun entryPointExtraStepIsIndependent() {
+    @Test fun entrySubOptionsOnlyShowWhenEnabled() {
         show()
-        rule.onNodeWithTag("sw_extra_shortcut").performClick()
-        assertTrue(store.extra.getValue(LockEntry.SHORTCUT).value)
-        assertTrue(store.extra.getValue(LockEntry.TILE).value)
+        rule.onNodeWithTag("sw_extra_tile").assertExists()        // tile is on by default
+        rule.onNodeWithTag("sw_extra_side").assertDoesNotExist()  // side key is off
+    }
+
+    @Test fun sideKeyEntryShowsSetupAndNotifiesTheApp() {
+        var toggled: Boolean? = null
+        show(Actions(sideKeyToggled = { toggled = it }))
+        rule.onNodeWithTag("sw_entry_side").performClick()
+        assertEquals(true, toggled)
+        assertTrue(store.enabled.getValue(LockEntry.SIDE).value)
+        rule.onNodeWithTag("sw_extra_side").assertExists()
+        rule.onNodeWithTag("open_assistant").assertExists()
+        ui.assistantSet = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("open_assistant").assertDoesNotExist()
+    }
+
+    @Test fun extraStepIsIndependentPerEntry() {
+        show()
         rule.onNodeWithTag("sw_extra_tile").performClick()
-        assertTrue(!store.extra.getValue(LockEntry.TILE).value)
-        assertTrue(store.extra.getValue(LockEntry.APP).value)
+        assertTrue(store.extra.getValue(LockEntry.TILE).value)
+        assertTrue(!store.extra.getValue(LockEntry.SIDE).value)
     }
 
-    @Test fun statusPanelSwitchesNotifyTheService() {
-        var changed = 0
-        show(Actions(panelsChanged = { changed++ }))
-        rule.onNodeWithTag("sw_lock_panel").performClick()
-        assertTrue(store.lockPanel.value)
-        rule.onNodeWithTag("sw_vol_panel").performClick()
-        assertTrue(store.volPanel.value)
-        assertEquals(2, changed)
+    @Test fun durationModes() {
+        show()
+        rule.onNodeWithTag("in_minutes").assertDoesNotExist()
+        rule.onNodeWithTag("mode_in").performClick()
+        assertEquals(LockDuration.IN, store.lockMode.value)
+        rule.onNodeWithTag("in_minutes").assertExists()
+        rule.onNodeWithTag("mode_at").performClick()
+        rule.onNodeWithTag("at_time").assertExists()
     }
 
-    @Test fun lockEntryDefaultsAndLegacyFloatingSetting() {
-        val p = RuntimeEnvironment.getApplication().getSharedPreferences("entry", 0)
-        p.edit().clear().commit()
-        assertTrue(LockConfig.extraStep(p, LockEntry.TILE))
-        assertFalse(LockConfig.extraStep(p, LockEntry.SHORTCUT))
-        p.edit().putBoolean("floating", false).commit() // old single setting carries over to app and tile only
-        assertFalse(LockConfig.extraStep(p, LockEntry.TILE))
-        assertFalse(LockConfig.extraStep(p, LockEntry.APP))
-        assertTrue(LockConfig.extraStep(p, LockEntry.PANEL))
-        p.edit().putBoolean(LockEntry.TILE.key, true).commit() // explicit per-entry choice wins
-        assertTrue(LockConfig.extraStep(p, LockEntry.TILE))
+    @Test fun dimmerTabSwitchesBetweenRemapAndFixedLevel() {
+        show()
+        rule.onNodeWithTag("tab_1").performClick()
+        rule.onNodeWithTag("dim_strength").assertExists()
+        rule.onNodeWithTag("sw_dim_remap").performClick()
+        rule.onNodeWithTag("dim_slider").assertExists()
+        rule.onNodeWithTag("dim_strength").assertDoesNotExist()
+    }
+
+    @Test fun grantButtonOnlyWhileDndNeedsAccess() {
+        show()
+        rule.onNodeWithTag("grant_dnd").assertExists() // on by default, not granted
+        ui.dndGranted = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("grant_dnd").assertDoesNotExist()
     }
 }

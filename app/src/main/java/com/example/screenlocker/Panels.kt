@@ -11,69 +11,37 @@ import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.Looper
 
-/**
- * Persistent "status panel" notifications with buttons, one per overlay, each switched on or off in
- * its own tab. (The dimmer's lives in [Dimmer].)
- */
+/** Persistent status panel notification with a Lock button (the dimmer's lives in [Dimmer]). */
 object Panels {
     const val LOCK = "com.example.screenlocker.PANEL_LOCK"
-    const val VOL_UP = "com.example.screenlocker.PANEL_VOL_UP"
-    const val VOL_DOWN = "com.example.screenlocker.PANEL_VOL_DOWN"
     private const val CHANNEL = "panel"
     private const val LOCK_ID = 3
-    private const val VOL_ID = 4
 
-    fun action(ctx: Context, a: String, label: String, icon: Int): Notification.Action {
-        val pi = PendingIntent.getBroadcast(ctx, a.hashCode(), Intent(ctx, PanelActionReceiver::class.java).setAction(a),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Action.Builder(Icon.createWithResource(ctx, icon), label, pi).build()
-    }
-
-    private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).also {
-        it.createNotificationChannel(NotificationChannel(CHANNEL, "Status panel controls", NotificationManager.IMPORTANCE_LOW))
-    }
-
-    /** Post or remove each panel notification to match the current settings. */
+    /** Post or remove the notification to match the "Status panel button" entry point setting. */
     fun refresh(ctx: Context) = runCatching {
         val p = ctx.getSharedPreferences("p", Context.MODE_PRIVATE)
-        val nm = nm(ctx)
-        if (p.getBoolean("lock_panel", false)) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (LockConfig.enabled(p, LockEntry.PANEL)) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Status panel controls", NotificationManager.IMPORTANCE_LOW))
+            val pi = PendingIntent.getBroadcast(ctx, LOCK.hashCode(), Intent(ctx, PanelActionReceiver::class.java).setAction(LOCK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(LOCK_ID, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_lock).setContentTitle("Screen Locker").setContentText("Tap Lock to lock the screen")
                 .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
-                .addAction(action(ctx, LOCK, "Lock", R.drawable.ic_lock)).build())
+                .addAction(Notification.Action.Builder(Icon.createWithResource(ctx, R.drawable.ic_lock), "Lock", pi).build())
+                .build())
         } else nm.cancel(LOCK_ID)
-        if (p.getBoolean("vol_panel", false)) updateVolume(ctx) else nm.cancel(VOL_ID)
     }
 
-    fun updateVolume(ctx: Context) = runCatching {
-        val p = ctx.getSharedPreferences("p", Context.MODE_PRIVATE)
-        if (!p.getBoolean("vol_panel", false)) return@runCatching
-        val level = ScreenLockerService.instance?.volume?.level
-        nm(ctx).notify(VOL_ID, Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_volume).setContentTitle("Volume")
-            .setContentText(if (level != null) "$level%" else "Enable the accessibility service")
-            .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
-            .addAction(action(ctx, VOL_DOWN, "Down", R.drawable.ic_volume))
-            .addAction(action(ctx, VOL_UP, "Up", R.drawable.ic_volume)).build())
-    }
-
-    fun cancelAll(ctx: Context) {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.cancel(LOCK_ID); nm.cancel(VOL_ID)
-    }
+    fun cancelAll(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(LOCK_ID)
 }
 
 class PanelActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val s = ScreenLockerService.instance ?: return
-        when (intent.action) {
-            Panels.LOCK -> {
-                s.dismissShade()
-                Handler(Looper.getMainLooper()).postDelayed({ s.lockFrom(LockEntry.PANEL) }, 350)
-            }
-            Panels.VOL_UP -> s.volume.step(true, showPill = false)
-            Panels.VOL_DOWN -> s.volume.step(false, showPill = false)
+        if (intent.action == Panels.LOCK) {
+            s.dismissShade()
+            Handler(Looper.getMainLooper()).postDelayed({ s.lockFrom(LockEntry.PANEL) }, 350)
         }
     }
 }

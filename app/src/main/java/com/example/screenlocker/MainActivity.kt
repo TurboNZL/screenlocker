@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
                 val s = svc()
                 if (s == null) toast("Enable the accessibility service first")
                 else {
-                    s.lockFrom(LockEntry.APP)
+                    s.lockNow()
                     moveTaskToBack(true) // return to the previous app; the shield stays on top
                 }
             },
@@ -52,14 +52,16 @@ class MainActivity : ComponentActivity() {
                 if (s == null) toast("Enable the accessibility service first")
                 else {
                     if (s.dimmer.isOn) s.dimmer.hide()
-                    else { requestNotificationPermission(); s.dimmer.show(store.dimLevel.value, store.dimStatus.value) }
+                    else { requestNotificationPermission(); s.dimmer.turnOn() }
                     refresh()
                 }
             },
-            showVolumePanel = { svc()?.volume?.show() ?: toast("Enable the accessibility service first") },
             panelsChanged = { requestNotificationPermission(); svc()?.refreshPanels() },
-            dimLevelChanged = { svc()?.dimmer?.let { d -> if (d.isOn) d.setLevel(it) } },
-            dimStatusChanged = { svc()?.dimmer?.let { d -> if (d.isOn) d.show(store.dimLevel.value, store.dimStatus.value) } },
+            sideKeyToggled = { on -> if (on) { guideStage = 0; advanceSideKeyGuide() } else guideStage = -1 },
+            openAssistantSettings = { openAssistantSettings() },
+            openSideKeySettings = { openSideKeySettings() },
+            dimLevelChanged = { svc()?.dimmer?.refresh() },
+            dimStatusChanged = { svc()?.dimmer?.restart() },
             toggleClicker = {
                 val s = svc()
                 if (s == null) toast("Enable the accessibility service first")
@@ -70,6 +72,37 @@ class MainActivity : ComponentActivity() {
         )
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { MainScreen(store, ui, actions) } }
         checkUpdate(true)
+    }
+
+    // Side key set-up walks through two Settings pages: pick the assistant, then assign it to the side key.
+    private var guideStage = -1
+
+    private fun assistantSelected(): Boolean {
+        val cr = contentResolver
+        fun get(k: String) = runCatching { Settings.Secure.getString(cr, k) }.getOrNull() ?: ""
+        return get("assistant").startsWith(packageName) || get("voice_interaction_service").startsWith(packageName)
+    }
+
+    private fun openAssistantSettings() {
+        toast("Choose Screen Locker as the Digital assistant app")
+        runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+            .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun openSideKeySettings() {
+        toast("Side key → Press and hold → Digital assistant")
+        // There's no public page for this one; open Settings and describe the way.
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun advanceSideKeyGuide() {
+        when (guideStage) {
+            0 -> if (assistantSelected()) { guideStage = 1; advanceSideKeyGuide() } else { guideStage = 1; openAssistantSettings() }
+            1 -> if (assistantSelected()) { guideStage = 2; openSideKeySettings() } else {
+                guideStage = -1; toast("Screen Locker isn't the digital assistant yet. Use the buttons under Side key to try again")
+            }
+            2 -> guideStage = -1
+        }
     }
 
     private fun requestNotificationPermission() {
@@ -83,13 +116,30 @@ class MainActivity : ComponentActivity() {
         else { store.pattern.value = ui.recorded; ui.recording = false }
     }
 
+    private var keyDownAt = 0L
+
+    private fun isVolume(k: Int) = k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN
+
+    // Recording: a quick press is a tap, a press held for a quarter second or more is a hold (with its length).
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (ui.recording && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            if (event.repeatCount == 0 && ui.recorded.length < 10)
-                ui.recorded += if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 'U' else 'D'
+        if (ui.recording && isVolume(keyCode)) {
+            if (event.repeatCount == 0) keyDownAt = event.eventTime
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (ui.recording && isVolume(keyCode)) {
+            val steps = Patterns.parse(ui.recorded)
+            if (steps.size < 10) {
+                val held = event.eventTime - keyDownAt
+                steps.plus(PatternStep(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 'U' else 'D',
+                    if (held >= Patterns.HOLD_THRESHOLD_MS) held / 50 * 50 else 0L)).let { ui.recorded = Patterns.serialize(it) }
+            }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun checkUpdate(silent: Boolean) {
@@ -133,12 +183,12 @@ class MainActivity : ComponentActivity() {
         val s = svc()
         ui.serviceOn = s != null
         ui.dndGranted = getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-        if (store.dnd.value && !ui.dndGranted) store.dnd.value = false
+        ui.assistantSet = assistantSelected()
         ui.pending = s?.isPending == true
         ui.dimOn = s?.dimmer?.isOn == true
         ui.clickerOn = s?.clicker?.isShown == true
         store.dimLevel.reload()
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() { super.onResume(); refresh(); if (guideStage > 0) advanceSideKeyGuide() }
 }

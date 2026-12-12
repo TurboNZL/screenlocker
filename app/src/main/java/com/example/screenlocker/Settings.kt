@@ -28,34 +28,51 @@ class StrPref(private val prefs: SharedPreferences, private val key: String, pri
         set(v) { st.value = v; prefs.edit().putString(key, v).apply() }
 }
 
-/** Every setting, backed by the same SharedPreferences the services read. */
+/** Every setting, backed by the same SharedPreferences the services read. Defaults must match the readers in the services. */
 class SettingsStore(private val prefs: SharedPreferences) {
-    val minutes = IntPref(prefs, "minutes", 0) // 0 = until I unlock it
-    val extra = LockEntry.values().associateWith { BoolPref(prefs, it.key, LockConfig.defaultExtra(prefs, it)) }
+    // Touch lock
+    val lockMode = StrPref(prefs, "lock_mode", LockDuration.UNTIL)
+    val inMinutes = IntPref(prefs, "in_minutes", 30)
+    val atHour = IntPref(prefs, "at_hour", 22)
+    val atMinute = IntPref(prefs, "at_min", 0)
+
+    // Configuration
     val blockNav = BoolPref(prefs, "block_nav", true)
-    val lockPanel = BoolPref(prefs, "lock_panel", false)
+    val pill = BoolPref(prefs, "ind_pill", true)
     val volOn = BoolPref(prefs, "vol_on", true)
-    val volPanel = BoolPref(prefs, "vol_panel", false)
-    val dimPanel = BoolPref(prefs, "dim_panel", false)
-    val indicator = BoolPref(prefs, "indicator", true)
+    val hintTap = BoolPref(prefs, "hint_tap", true)
+    val dnd = BoolPref(prefs, "dnd", true)
+    val indNotif = BoolPref(prefs, "ind_notif", false)
+    val emojiTap = BoolPref(prefs, "tap_emoji", false)
     val blackout = BoolPref(prefs, "blackout", false)
-    val dnd = BoolPref(prefs, "dnd", false)
+
+    // Entry points
+    val enabled = LockEntry.values().associateWith { BoolPref(prefs, it.enabledKey, it.defaultOn) }
+    val extra = LockEntry.values().associateWith { BoolPref(prefs, it.extraKey, false) }
+
+    // Unlock methods
     val pattern = StrPref(prefs, "pattern", "UUDD")
     val holdMs = IntPref(prefs, "hold_ms", 2000)
-    val dimLevel = IntPref(prefs, "dim_level", 40)
-    val dimStatus = BoolPref(prefs, "dim_status", true)
-    val acInterval = IntPref(prefs, "ac_interval", 500)
-    val acMax = IntPref(prefs, "ac_max", 0)
-
     private val methodsState = mutableStateOf(Unlock.parseList(prefs.getString("unlock_list", Unlock.DEFAULT_LIST)))
     var methods: List<Unlock>
         get() = methodsState.value
         set(v) { methodsState.value = v; prefs.edit().putString("unlock_list", Unlock.serialize(v)).apply() }
+
+    // Dimmer
+    val dimRemap = BoolPref(prefs, "dim_remap", true)
+    val dimStrength = IntPref(prefs, "dim_strength", 60)
+    val dimLevel = IntPref(prefs, "dim_level", 40)
+    val dimStatus = BoolPref(prefs, "dim_status", true)
+
+    // Auto clicker
+    val acInterval = IntPref(prefs, "ac_interval", 500)
+    val acMax = IntPref(prefs, "ac_max", 0)
 }
 
 class UiState {
     var serviceOn by mutableStateOf(false)
     var dndGranted by mutableStateOf(false)
+    var assistantSet by mutableStateOf(false)
     var dimOn by mutableStateOf(false)
     var clickerOn by mutableStateOf(false)
     var pending by mutableStateOf(false)
@@ -74,8 +91,10 @@ class Actions(
     val askNotifications: () -> Unit = {},
     val toggleRecording: () -> Unit = {},
     val toggleDimmer: () -> Unit = {},
-    val showVolumePanel: () -> Unit = {},
     val panelsChanged: () -> Unit = {},
+    val sideKeyToggled: (Boolean) -> Unit = {},
+    val openAssistantSettings: () -> Unit = {},
+    val openSideKeySettings: () -> Unit = {},
     val dimLevelChanged: (Int) -> Unit = {},
     val dimStatusChanged: () -> Unit = {},
     val toggleClicker: () -> Unit = {},

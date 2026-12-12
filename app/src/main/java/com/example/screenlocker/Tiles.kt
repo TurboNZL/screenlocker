@@ -12,10 +12,13 @@ import android.service.quicksettings.TileService
 abstract class BaseTile : TileService() {
     abstract fun isOn(svc: ScreenLockerService): Boolean
     abstract fun toggle(svc: ScreenLockerService)
+    /** False greys the tile out (the matching setting in the app is off). */
+    open fun enabled(): Boolean = true
 
     override fun onStartListening() = refresh()
 
     override fun onClick() {
+        if (!enabled()) return
         val svc = ScreenLockerService.instance
         if (svc == null) {
             val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -32,13 +35,14 @@ abstract class BaseTile : TileService() {
     private fun refresh() {
         val t = qsTile ?: return
         val on = ScreenLockerService.instance?.let { isOn(it) } == true
-        t.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        t.state = if (!enabled()) Tile.STATE_UNAVAILABLE else if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         t.updateTile()
     }
 }
 
-/** Lock: shows the on-screen button (default) or locks instantly, per the app setting. */
+/** Lock: locks instantly, or shows the on-screen button first if "Require extra step" is on for the tile. */
 class LockTileService : BaseTile() {
+    override fun enabled() = LockConfig.enabled(getSharedPreferences("p", MODE_PRIVATE), LockEntry.TILE)
     override fun isOn(svc: ScreenLockerService) = svc.isLocked || svc.isPending
     override fun toggle(svc: ScreenLockerService) {
         if (svc.isPending) { svc.removePending(); return }
@@ -51,9 +55,7 @@ class LockTileService : BaseTile() {
 class DimTileService : BaseTile() {
     override fun isOn(svc: ScreenLockerService) = svc.dimmer.isOn
     override fun toggle(svc: ScreenLockerService) {
-        val p = getSharedPreferences("p", MODE_PRIVATE)
-        if (svc.dimmer.isOn) svc.dimmer.hide()
-        else svc.dimmer.show(p.getInt("dim_level", 40), p.getBoolean("dim_status", true))
+        if (svc.dimmer.isOn) svc.dimmer.hide() else svc.dimmer.turnOn()
     }
 }
 
